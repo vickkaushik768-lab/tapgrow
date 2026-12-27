@@ -66,7 +66,16 @@ export default function MyPage() {
       ) : null}
 
       <Card className="p-6 sm:p-8">
-        <BusinessForm initial={initial} submitLabel="Save changes" onSubmit={save} />
+        <BusinessForm
+          initial={initial}
+          submitLabel="Save changes"
+          onSubmit={save}
+          onLogoUploaded={async (url) => {
+            await api.patch(`/api/businesses/${current!.id}`, { logoUrl: url });
+            reloadDetail();
+            await reload();
+          }}
+        />
       </Card>
 
       <Card>

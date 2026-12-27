@@ -93,6 +93,18 @@ export function seedDemo(db: Db, opts: { adminEmail?: string; adminPassword?: st
     );
   }
 
+  // Repair pass: every demo business must have its owner membership. The dashboard lists
+  // businesses through memberships, and databases seeded before this fix had none.
+  const demoRows = db.all('SELECT id, owner_id FROM businesses WHERE is_demo = 1');
+  for (const row of demoRows) {
+    const has = db.get('SELECT id FROM memberships WHERE business_id = ? AND profile_id = ?', [row.id, row.owner_id]);
+    if (!has) {
+      db.run("INSERT INTO memberships (id, business_id, profile_id, role, created_at) VALUES (?, ?, ?, 'owner', ?)", [
+        id(), row.id, row.owner_id, t,
+      ]);
+    }
+  }
+
   if (!db.get('SELECT id FROM suppliers LIMIT 1')) {
     db.run('INSERT INTO suppliers (id, name, contact_email, contact_phone, address, active, created_at) VALUES (?,?,?,?,?,1,?)', [
       id(), 'Patna Print Works', 'orders@patnaprintworks.example', '+919876500099', 'Kankarbagh Industrial Area, Patna 800020', t,

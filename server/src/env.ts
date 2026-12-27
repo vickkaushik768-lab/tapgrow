@@ -83,6 +83,9 @@ export const env = {
   rateLimitMax: num('RATE_LIMIT_MAX', 120),
   authRateLimitMax: num('AUTH_RATE_LIMIT_MAX', 10),
   uploadDir: str('UPLOAD_DIR', path.resolve(process.cwd(), 'uploads')),
+  storageBackend: (str('STORAGE_BACKEND', 'local') as 'local' | 'supabase'),
+  // A free host with an ephemeral disk wipes local uploads on restart; the UI says so.
+  storageEphemeral: bool('STORAGE_EPHEMERAL', true),
   maxLogoBytes: num('MAX_LOGO_BYTES', 512 * 1024),
   seedDemo: bool('SEED_DEMO', true),
 };

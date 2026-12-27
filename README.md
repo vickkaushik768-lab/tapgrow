@@ -47,6 +47,15 @@ Deviations from the brief, and why:
 - **Supabase Auth → built-in auth in local mode.** Supabase mode is implemented in the data layer and documented, but there was no project to test against, so the default path is one that actually runs.
 - **Razorpay → UPI**, per the owner's instruction on 27 Dec.
 
+## Live demo
+
+**https://tapgrow.onrender.com** — free Render web service, Docker runtime, no card, no Supabase.
+It runs the SQLite path, so it re-seeds on every restart: the three demo businesses (Royal Cafe,
+Sharma Salon, City Dental Clinic) come back, and anything created on it is lost when the free
+instance sleeps and wakes. That is fine for testing and not fine for real customer data.
+
+Source: https://github.com/vickkaushik768-lab/tapgrow (public; the deploy source for the demo).
+
 ## Run it
 
 ```bash

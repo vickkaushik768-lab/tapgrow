@@ -37,7 +37,16 @@ export default function BusinessDetails() {
       </div>
       {!data.entitlement.entitled ? <Alert tone="danger">{data.entitlement.reason}</Alert> : null}
       <Card className="p-6 sm:p-8">
-        <BusinessForm initial={initial} submitLabel="Save details" onSubmit={save} />
+        <BusinessForm
+          initial={initial}
+          submitLabel="Save details"
+          onSubmit={save}
+          onLogoUploaded={async (url) => {
+            await api.patch(`/api/businesses/${current!.id}`, { logoUrl: url });
+            reloadDetail();
+            await reload();
+          }}
+        />
       </Card>
     </div>
   );

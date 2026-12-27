@@ -31,6 +31,18 @@ docker build -t tapgrow .
 docker run -p 8787:8787 -e APP_URL=http://localhost:8787 -e UPI_VPA=... -e ADMIN_EMAIL=... -e ADMIN_PASSWORD=... tapgrow
 ```
 
+## The live demo instance (27 Dec 2026)
+
+- URL: https://tapgrow.onrender.com
+- Host: Render free web service, Docker runtime, Singapore region, created from the public repo
+  https://github.com/vickkaushik768-lab/tapgrow through `render.yaml` (Blueprint deploy).
+- Verified live: `/api/health` 200, home 200, `/b/royal-cafe` 200, a QR scan returns 302 to the
+  business page, admin login 200.
+- Environment set in Render: `UPI_VPA`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, plus the values from
+  `render.yaml`. No secret is in the repository.
+- Free instances sleep after inactivity, and the disk is ephemeral: the SQLite database is rebuilt
+  and re-seeded on each boot. Do not treat this instance as a place to keep real data.
+
 ## What I could not do from the build environment
 
 The build box has no Git remote and no host account, so the app could not be published from here.

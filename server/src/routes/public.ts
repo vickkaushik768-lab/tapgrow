@@ -10,6 +10,7 @@ import { publicWriteRateLimit } from '../lib/ratelimit';
 import { CATEGORY_LABELS, type Category } from '../lib/validate';
 import { env } from '../env';
 import { qrPng, qrUrl } from '../services/qr';
+import { storageStatus } from '../services/storage';
 
 function landingPayload(db: Db, businessId: string, isDemo: boolean) {
   const business = db.get('SELECT * FROM businesses WHERE id = ?', [businessId])!;
@@ -76,6 +77,7 @@ export function publicRouter(db: Db): Router {
       demoSlug: demo?.slug ?? null,
       supportEmail: (support?.value as string) || 'support@tapgrow.in',
       upiConfigured: Boolean(env.upiVpa),
+      storage: storageStatus(),
     });
   }));
 
