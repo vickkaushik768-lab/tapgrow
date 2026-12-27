@@ -42,7 +42,9 @@ export const env = {
   nodeEnv: str('NODE_ENV', 'development'),
   isProd: str('NODE_ENV', 'development') === 'production',
   port: num('PORT', 8787),
-  appUrl: str('APP_URL', 'http://localhost:8787').replace(/\/$/, ''),
+  // APP_URL is authoritative. On a host that assigns the public URL itself (Render sets
+  // RENDER_EXTERNAL_URL), fall back to that so a QR never points at localhost by accident.
+  appUrl: str('APP_URL', str('RENDER_EXTERNAL_URL', 'http://localhost:8787')).replace(/\/$/, ''),
   appName: str('APP_NAME', 'TapGrow'),
 
   // data layer
