@@ -59,8 +59,52 @@ export function CaptureCard({ slug, businessName, scanId }: { slug: string; busi
     api.get<ConsentPolicy>('/api/public/consent').then(setPolicy).catch(() => setPolicyFailed(true));
   }
 
+  /**
+   * A capture form that remembers what the last person typed is how a tick gets carried from one
+   * visit to the next, and a carried tick is not consent. Every open starts from nothing, and so
+   * does the form after a save.
+   */
+  function clearCapture() {
+    setFullName('');
+    setPhone('');
+    setBirthDay('');
+    setBirthMonth('');
+    setConsent({ whatsapp: false, sms: false });
+    setError(null);
+  }
+
+  function openForm() {
+    clearCapture();
+    setMode('form');
+  }
+
+  // Android and iOS restore a page from the back-forward cache with its form state intact, so a
+  // tick from an earlier visit can reappear without the customer touching it. Reset on restore.
+  useEffect(() => {
+    function onShow(event: PageTransitionEvent) {
+      if (!event.persisted) return;
+      clearCapture();
+      setMode('closed');
+    }
+    window.addEventListener('pageshow', onShow);
+    return () => window.removeEventListener('pageshow', onShow);
+  }, []);
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    // Checked here as well as with the inputs' `required`, because a WebView can submit a form
+    // without running the browser's own validation. The server refuses these too; this is the
+    // message the customer reads first.
+    const digits = phone.replace(/\D/g, '');
+    const national = digits.length === 12 && digits.startsWith('91') ? digits.slice(2) : digits;
+    if (fullName.trim().length < 2) {
+      setError('Enter a name of at least 2 characters.');
+      return;
+    }
+    if (!/^[6-9]\d{9}$/.test(national)) {
+      setError('Enter a 10-digit Indian mobile number.');
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -75,6 +119,8 @@ export function CaptureCard({ slug, businessName, scanId }: { slug: string; busi
       });
       setSavedMessage(res.message);
       setMode('saved');
+      // The number stays for the removal link on the saved screen; the tick does not survive.
+      setConsent({ whatsapp: false, sms: false });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Could not save that. Try again.');
     } finally {
@@ -177,7 +223,7 @@ export function CaptureCard({ slug, businessName, scanId }: { slug: string; busi
       <div className="overflow-hidden rounded-2xl border border-champagne/40 bg-white shadow-soft">
         <button
           type="button"
-          onClick={() => setMode(mode === 'form' ? 'closed' : 'form')}
+          onClick={() => (mode === 'form' ? setMode('closed') : openForm())}
           className="flex w-full items-center gap-3 px-5 py-4 text-left"
           aria-expanded={mode === 'form'}
         >

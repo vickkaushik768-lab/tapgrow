@@ -53,8 +53,27 @@ function openState(hours: Hours[] | null | undefined): { open: boolean | null; l
   return { open: isOpen, label: isOpen ? `Open now · until ${today.close}` : `Closed · opens ${today.open}` };
 }
 
-export default function BusinessPage({ demo = false }: { demo?: boolean }) {
-  const { slug } = useParams();
+/**
+ * Every outside link on this page (Maps, review, WhatsApp, Instagram, call) has to leave the app.
+ * In the Android shell that depends on the shell handing the request to Android, and an app build
+ * older than that handler turns the tap into nothing at all. Navigating the same window to a
+ * foreign origin is the one route Capacitor always sends to the system, so use it inside the shell
+ * and a normal new tab everywhere else.
+ */
+function isNativeShell(): boolean {
+  const capacitor = (window as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+  return Boolean(capacitor?.isNativePlatform?.());
+}
+
+function openExternally(url: string) {
+  if (isNativeShell()) {
+    window.location.href = url;
+    return;
+  }
+  window.open(url, '_blank', 'noopener,noreferrer');
+}
+
+export default function BusinessPage({ demo = false }: { demo?: boolean }) {  const { slug } = useParams();
   const [params] = useSearchParams();
   const scanId = params.get('s');
   const [data, setData] = useState<Landing | null>(null);
@@ -140,7 +159,7 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {
     } catch {
       /* a failed count must never block the customer */
     }
-    window.open(destination.url, '_blank', 'noopener,noreferrer');
+    openExternally(destination.url);
   }
 
   async function share() {
@@ -247,7 +266,17 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {
             <div className="mt-3 text-xs text-muted">
               <p>{data.business.address}</p>
               {data.mapsUrl ? (
-                <a href={data.mapsUrl} target="_blank" rel="noreferrer" className="mt-1 inline-block underline decoration-hairline underline-offset-4">
+                <a
+                  href={data.mapsUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={(event) => {
+                    if (!isNativeShell()) return;
+                    event.preventDefault();
+                    openExternally(data.mapsUrl as string);
+                  }}
+                  className="mt-1 inline-block underline decoration-hairline underline-offset-4"
+                >
                   Open in Google Maps
                 </a>
               ) : null}
