@@ -58,3 +58,9 @@ One autonomous run: environment inspection, schema, API, services, UI, tests, do
 - The owner can apply a credit, which extends the current paid period, or the trial if the business is still trialing.
 - Dashboard page `/app/referrals` shows the code, the share link, invited businesses and credits. The register page captures `?ref=` and onboarding passes it to business creation.
 - New migration `db/migrations/sqlite/0006_referrals.sql`.
+
+## Storage moved to Supabase (live), and what is still on the free disk
+
+- The Render service now carries SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_STORAGE_BUCKET=business-logos, STORAGE_BACKEND=supabase and STORAGE_EPHEMERAL=false. Keys live only in the Render environment; nothing is in the repo or the client bundle.
+- Verified on the deployed site: /api/uploads/config reports backend "supabase", ephemeral false, supabaseConfigured true; a logo and a cover image uploaded from a phone-sized browser session are stored as Supabase object URLs, both return 200, and both still return 200 after the service was restarted.
+- Known limitation, and it matters: the SQLite database file still lives on Render's free disk, which is wiped on every restart. After a restart the demo seed comes back but accounts and businesses created before it are gone. Images survive in Supabase; the rows pointing at them do not. Moving the database to Supabase Postgres is the next step.
