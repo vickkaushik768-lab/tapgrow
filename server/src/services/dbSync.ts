@@ -60,6 +60,7 @@ interface SnapshotMeta {
   updatedAt: string;
   bytes: number;
   seq: number;
+  key?: string;
 }
 
 function readMeta(raw: Buffer | null): SnapshotMeta | null {
@@ -84,7 +85,7 @@ export async function restoreDatabase(dbPath: string): Promise<{ restored: boole
     if (!Number.isFinite(remoteTime) || remoteTime <= localMtime) {
       return { restored: false, reason: 'stored snapshot is not newer than the local file' };
     }
-    const body = await getObject(KEY);
+    const body = await getObject(meta.key || KEY);
     if (!body || body.length === 0) return { restored: false, reason: 'stored snapshot is missing or empty, starting from the seed' };
     fs.mkdirSync(path.dirname(dbPath), { recursive: true });
     const tmp = `${dbPath}.restore-${Date.now()}`;
@@ -119,12 +120,19 @@ export async function pushSnapshot(dbPath: string): Promise<boolean> {
       handle.close();
     }
     const bytes = fs.readFileSync(snapshotPath);
+    const previous = readMeta(await getObject(META_KEY))?.key || null;
     seq += 1;
-    const meta: SnapshotMeta = { updatedAt: new Date().toISOString(), bytes: bytes.length, seq };
+    // A new versioned key every time: the move can never collide with an existing object,
+    // and the pointer in the meta file is only switched after the bytes are safely in place.
+    const versionKey = `${KEY}.v${Date.now()}`;
     const tmpKey = `${KEY}.tmp-${process.pid}-${Date.now()}`;
     await putObject(tmpKey, bytes, 'application/octet-stream');
-    await moveObject(tmpKey, KEY);
+    await moveObject(tmpKey, versionKey);
+    const meta: SnapshotMeta = { updatedAt: new Date().toISOString(), bytes: bytes.length, seq, key: versionKey };
     await putObject(META_KEY, Buffer.from(JSON.stringify(meta)), 'application/json');
+    if (previous && previous !== versionKey) {
+      await fetch(objectUrl(previous), { method: 'DELETE', headers: headers() }).catch(() => undefined);
+    }
     lastUploaded = stat.size;
     return true;
   } catch (err) {
