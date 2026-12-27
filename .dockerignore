@@ -8,3 +8,7 @@ playwright-report
 tests
 .env
 *.log
+android
+assets
+capacitor.config.ts
+*.apk

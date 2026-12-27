@@ -94,3 +94,32 @@ Screenshots for each step are in `screenshots/` (26 files, desktop and mobile) a
 - Client bundle secret scan: no match for service_role, SUPABASE_SERVICE_ROLE_KEY, sb_secret, the Supabase URL, the project ref or a JWT prefix in the built assets.
 - Deployed and proven on the live site: durable SQLite (account and business survived a restart), Supabase image storage (logo and cover survive a restart), sections 4-6 features.
 - Not run, and stated as such: nothing exercises Postgres, because the Postgres adapter is a stub; RLS policies are written but not applied; no real UPI payment has been made against a bank app; email still goes to the email_outbox table because there is no Resend key.
+
+## 27 December 2026 - Android packaging run
+
+| Check | Command | Result |
+| --- | --- | --- |
+| TypeScript | `npx tsc --noEmit` | 0 errors |
+| Production build | `npm run build` | web bundle + `dist/server.cjs` built |
+| Unit and API tests | `npm test` | 42 passed (2 files) |
+| Browser scenarios | `npm run test:e2e` | 14 passed (7 scenarios x desktop + mobile), 44s |
+| Android debug build | `./gradlew assembleDebug` | BUILD SUCCESSFUL, app-debug.apk 4.3 MB |
+| Android release build | `./gradlew assembleRelease` | BUILD SUCCESSFUL, app-release.apk 3.4 MB, signed |
+
+APK inspection (`aapt dump badging`, `apksigner verify --print-certs`):
+
+- `package: name='com.tapgrow.app' versionCode='1' versionName='1.0.0'`
+- `targetSdkVersion:'35'`, `sdkVersion:'23'`
+- `uses-permission: android.permission.INTERNET` (plus the androidx
+  `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`), nothing else
+- `application-label:'TapGrow'`, launchable activity `com.tapgrow.app.MainActivity`
+- signed: `CN=TapGrow, O=TapGrow, L=Patna, ST=Bihar, C=IN`, SHA-256
+  `ae63bb5f023bd92704c22b9373922b0298eceeff49949a9e56ecaecce972334c`
+- no `application-debuggable` flag on the release APK
+
+Secret scan of the APK contents: no match for `service_role`, `SUPABASE_SERVICE`, `sk_live`,
+`rzp_live`, `DATABASE_URL`, `postgres://`, `SESSION_SECRET`, no Supabase JWT and no `sb_secret_`
+key.
+
+Not tested: running the APK on a device or emulator. This environment has no KVM, so there is
+no emulator; the first real run will be on Vicky's phone.

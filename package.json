@@ -13,7 +13,10 @@
     "migrate": "tsx server/src/db/migrate-cli.ts",
     "seed": "tsx server/src/db/seed-cli.ts",
     "test": "vitest run --config vitest.config.ts",
-    "test:e2e": "playwright test -c tests/e2e/playwright.config.ts"
+    "test:e2e": "playwright test -c tests/e2e/playwright.config.ts",
+    "android:sync": "npm run build:web && cap sync android",
+    "android:build": "npm run android:sync && cd android && ./gradlew assembleDebug",
+    "android:open": "cap open android"
   },
   "dependencies": {
     "cookie-parser": "^1.4.7",
@@ -28,6 +31,13 @@
     "zod": "^3.24.1"
   },
   "devDependencies": {
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/app": "^7.1.2",
+    "@capacitor/cli": "^7.6.11",
+    "@capacitor/core": "^7.6.11",
+    "@capacitor/keyboard": "^7.0.6",
+    "@capacitor/splash-screen": "^7.0.5",
+    "@capacitor/status-bar": "^7.0.6",
     "@playwright/test": "^1.49.1",
     "@types/cookie-parser": "^1.4.8",
     "@types/express": "^4.17.21",

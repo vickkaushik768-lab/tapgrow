@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- Base application theme. -->
+    <style name="AppTheme" parent="Theme.AppCompat.Light.DarkActionBar">
+        <item name="colorPrimary">@color/colorPrimary</item>
+        <item name="colorPrimaryDark">@color/colorPrimaryDark</item>
+        <item name="colorAccent">@color/colorAccent</item>
+        <item name="android:statusBarColor">@color/appInk</item>
+        <item name="android:navigationBarColor">@color/appInk</item>
+    </style>
+
+    <!--
+      Runtime theme. BridgeActivity calls setTheme(R.style.AppTheme_NoActionBar) in onCreate,
+      so this is the theme the app actually runs with: cream surface, dark status and
+      navigation bar icons to match TapGrow's light design. Light parent (not DayNight) so
+      the system dark mode cannot put a dark window behind a light web app.
+    -->
+    <style name="AppTheme.NoActionBar" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+        <item name="android:background">@null</item>
+        <item name="android:windowBackground">@color/appSurface</item>
+        <item name="android:statusBarColor">@color/appSurface</item>
+        <item name="android:navigationBarColor">@color/appSurface</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <!-- The web app has no safe-area padding, so keep the classic inset layout
+             instead of drawing the page under the status bar on Android 15. -->
+        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+    </style>
+
+    <!-- Cold-start window: ink splash with the TapGrow wordmark. -->
+    <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
+        <item name="android:background">@drawable/splash</item>
+        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
+        <item name="android:statusBarColor">@color/appInk</item>
+        <item name="android:navigationBarColor">@color/appInk</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+    </style>
+</resources>
