@@ -1,0 +1,22 @@
+const { chromium } = require('playwright');
+(async () => {
+  const b = await chromium.launch();
+  const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const p = await ctx.newPage();
+  const errors = [];
+  p.on('pageerror', (e) => errors.push(e.message));
+  await p.goto('http://localhost:8787/b/chai-junction', { waitUntil: 'networkidle' });
+  await p.waitForTimeout(600);
+  await p.getByRole('button', { name: /Open menu photo 1 of/i }).click();
+  await p.waitForTimeout(500);
+  await p.screenshot({ path: '/downloads/tapgrow-capture/14-public-menu-full.png' });
+  await p.getByRole('button', { name: /Next/i }).click();
+  await p.waitForTimeout(400);
+  await p.screenshot({ path: '/downloads/tapgrow-capture/14b-public-menu-next.png' });
+  const scrolled = await p.evaluate(() => window.scrollY);
+  await p.getByRole('button', { name: /Close menu photo/i }).click();
+  await p.waitForTimeout(300);
+  await p.screenshot({ path: '/downloads/tapgrow-capture/14c-menu-closed.png' });
+  console.log(JSON.stringify({ errors, scrollYWhileOpen: scrolled }));
+  await b.close();
+})();

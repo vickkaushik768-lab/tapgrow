@@ -11,6 +11,8 @@ export interface Db {
   get(sql: string, params?: Param[]): Row | undefined;
   run(sql: string, params?: Param[]): { changes: number };
   exec(sql: string): void;
+  /** Runs fn inside a real transaction. Anything thrown rolls the whole thing back. */
+  transaction<T>(fn: () => T): T;
   close(): void;
 }
 
@@ -56,6 +58,25 @@ class SqliteDb implements Db {
   exec(sql: string): void {
     this.db.exec(sql);
   }
+  /**
+   * BEGIN IMMEDIATE takes the write lock before the first statement, so a second writer waits
+   * instead of failing half way through, and any throw rolls back every statement in fn.
+   */
+  transaction<T>(fn: () => T): T {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = fn();
+      this.db.exec('COMMIT');
+      return result;
+    } catch (err) {
+      try {
+        this.db.exec('ROLLBACK');
+      } catch {
+        /* the transaction is already gone; the original error is the one that matters */
+      }
+      throw err;
+    }
+  }
   close(): void {
     this.db.close();
   }
@@ -88,6 +109,9 @@ class PostgresDb implements Db {
   }
   exec(sql: string): void {
     void this.pool.query(sql);
+  }
+  transaction<T>(_fn: () => T): T {
+    throw new Error('Postgres adapter is async-only; the async routes are the supported path.');
   }
   close(): void {
     void this.pool.end();

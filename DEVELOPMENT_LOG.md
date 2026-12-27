@@ -188,3 +188,66 @@ run here before the file was created.
   gone. A 502 or a network failure is the free instance waking up, and the app now waits through
   the boot window (about 45 seconds of retries) instead of showing the sign-in screen. Before
   this, a cold start logged the user out of the interface even though the cookie was fine.
+
+## 27 December 2026 — customer capture on the public page (branch `feature/customer-capture`)
+
+**Scope:** step 1 of the managed-platform work, done on the existing app without touching the live
+service. A customer can leave a name, mobile number and optional birthday on a business's page, with
+per-channel marketing consent, and the admin can see and export the list.
+
+### What was added
+
+| Piece | Where |
+| --- | --- |
+| `customers`, `customer_consents` | `db/migrations/sqlite/0009_customers.sql` (applied), `postgres/0010_customers.sql` (written, not executed) |
+| Consent wording, version and hash | `server/src/services/consent.ts` |
+| Capture, normalisation, eligibility, list, stats, CSV, throttle | `server/src/services/customers.ts` |
+| `GET /api/public/consent`, `POST /api/public/customers` | `server/src/routes/public.ts` |
+| `GET /api/admin/customers`, `/customers/stats`, `/customers.csv` | `server/src/routes/admin.ts` |
+| Capture card | `web/src/components/CaptureCard.tsx`, rendered by `BusinessPage.tsx` |
+| Admin screen and nav item | `web/src/pages/admin/AdminCustomers.tsx`, `App.tsx`, `Layout.tsx` |
+| Tests | `tests/api/customers.test.ts` |
+
+### Decisions worth knowing
+
+- **A captured number is not marketing-eligible.** Eligibility is derived from a ticked box, per
+  channel, and nothing else. Both boxes are unticked by default.
+- **Consent is evidence, not a flag.** Each row keeps the exact wording, its version, a SHA-256 of
+  the text, the source, a hashed IP and a timestamp. Wording changes bump the version; old rows
+  keep their own copy.
+- **Birthday is day and month only.** No year, so no age is collected and no fake year is invented.
+  The form uses two selects rather than a date picker for the same reason.
+- **Unticking is not withdrawal.** A later visit can add a channel and never remove one; withdrawal
+  is the explicit act that arrives with STOP handling. A number on the do-not-message list is never
+  re-subscribed by a fresh tick.
+- **The sample page collects nothing.** The card is hidden and the API refuses captures for demo
+  businesses, so no real number lands in demo data.
+- **OTP is not built and is not faked.** `CAPTURE_REQUIRE_OTP` defaults to false; turning it on
+  refuses captures with a clear error instead of accepting an unverified number silently.
+- **Snapshot on write.** Every capture pushes the database snapshot immediately, because a customer
+  list is the one thing that must not be lost while the data still lives in SQLite.
+- **Read-only admin.** The admin screen cannot grant or withdraw consent, because an admin typing a
+  tick is not evidence that a customer agreed.
+- **One stat fix.** Single digits in the serif display face read as a bare stroke, so the counts on
+  the new screen render in the sans face with tabular numerals.
+
+### Review pass 1: five must-fix items and six follow-ups
+
+An independent review rejected the first cut. Everything below is fixed in the same branch, and each
+item has a test that fails on the earlier code.
+
+| Finding | Fix |
+| --- | --- |
+| A stranger could rename an existing customer and add a birthday | A capture can now only add consent. Name is written only when the stored one is empty; birthday is never touched on an existing row |
+| The thank-you promised a removal path that did not exist | Built: `POST /api/public/customers/withdrawal`, `customer_withdrawals`, immediate stop, admin "Add back" with a note and an audit row |
+| The endpoint leaked list membership through its status and message | One 201 and one message for every accepted capture, and one 202 for every withdrawal, known number or not |
+| Throttling on the number alone let one person lock another out | Keyed on business plus number, with a separate generous per-caller bucket because a queue of customers shares a shop's wifi |
+| Customer row and evidence rows were not atomic | `Db.transaction()` added; a capture writes both inside it. A test forces the second evidence insert to fail and asserts nothing survives |
+
+Also: CSV cells starting with `= + - @` are neutralised and phone numbers are forced to text; a
+unique-violation race re-reads the winner's row instead of returning 500; the export carries
+per-channel state, timestamp, version, wording and hash; declined consent is recorded on every visit;
+the optional notice is stored with each evidence row and folded into the hash; the admin list is paged
+with a real total; the fifteen-second timer goes through the same coalesced snapshot path; and the
+click-event route sanitises its scan id the same way capture does, so the Postgres UUID column cannot
+be broken by a stray query parameter.

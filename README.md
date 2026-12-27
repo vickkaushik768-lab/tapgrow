@@ -28,6 +28,10 @@ Run it locally and every flow below is real: real database rows, real QR codes, 
 | Super admin: businesses, payments, orders, suppliers, users, tickets, audit log, settings | Working |
 | Multi-business accounts with separate trials, subscriptions, QR, analytics | Working |
 | Tenant isolation enforced in the API and in the Postgres RLS policies | Working (API tested; RLS unexecuted) |
+| Customer capture on the public page: name, Indian mobile, optional birthday, per-channel consent with stored wording and version | Working (no OTP; see `docs/CUSTOMER_CAPTURE.md`) |
+| Admin customers list, filters and CSV export, with every export audited | Working |
+| Owner customer list scoped to their own business, with removal requests | Working |
+| Menu photos: owner uploads, orders, removes; public page shows them as tappable images | Working (on-device WebView check pending) |
 
 ## What is not verified, because a credential or a server is missing
 

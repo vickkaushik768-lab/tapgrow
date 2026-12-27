@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BusinessForm, type BusinessFormValues } from '../../components/BusinessForm';
+import { MenuPhotos } from '../../components/MenuPhotos';
 import { Alert, Badge, Button, Card, CardHeader, Skeleton, useToast } from '../../components/ui';
 import { useBusiness } from '../../components/Layout';
 import { useApiData } from '../../lib/auth';
@@ -81,6 +82,15 @@ export default function MyPage() {
           }}
         />
       </Card>
+
+      <MenuPhotos
+        businessId={current.id}
+        images={data.menuImages || []}
+        disabled={!data.entitlement.entitled}
+        onChange={() => {
+          reloadDetail();
+        }}
+      />
 
       <Card>
         <CardHeader title="Destinations on your page" subtitle="Generated from the links above, in the order customers see them." />

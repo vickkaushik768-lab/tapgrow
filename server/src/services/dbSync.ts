@@ -254,9 +254,34 @@ export async function pushSnapshot(dbPath: string): Promise<boolean> {
   }
 }
 
-/** Runs a snapshot now, in the background. Used right after a signup, before the interval ticks. */
+let inFlight: Promise<boolean> | null = null;
+let pending = false;
+
+/**
+ * Runs a snapshot in the background, coalesced: at most one snapshot is in flight and one more
+ * runs after it. Without this, a burst of writes (a signup, then ten customers in a minute) would
+ * start a concurrent VACUUM INTO and upload for each one, which is slow, races on the meta
+ * pointer, and on a free host is exactly the traffic that gets throttled.
+ *
+ * The caller is never blocked: this returns immediately.
+ */
+export function pushSnapshotSoon(dbPath: string = env.databasePath): void {
+  if (inFlight) {
+    pending = true;
+    return;
+  }
+  inFlight = pushSnapshot(dbPath).finally(() => {
+    inFlight = null;
+    if (pending) {
+      pending = false;
+      pushSnapshotSoon(dbPath);
+    }
+  });
+}
+
+/** Runs a snapshot now, in the background. Used right after a signup or a capture. */
 export function pushSnapshotNow(dbPath: string = env.databasePath): void {
-  void pushSnapshot(dbPath);
+  pushSnapshotSoon(dbPath);
 }
 
 /** Starts the periodic sync. Returns a stop function. */
@@ -264,7 +289,8 @@ export function startDbSync(dbPath: string): () => void {
   if (!configured()) return () => undefined;
   const everyMs = Math.max(5, env.dbSyncSeconds) * 1000;
   const timer = setInterval(() => {
-    void pushSnapshot(dbPath);
+    // Same path as the immediate pushes, so the timer can never race a capture's snapshot.
+    pushSnapshotSoon(dbPath);
   }, everyMs);
   timer.unref?.();
   return () => clearInterval(timer);

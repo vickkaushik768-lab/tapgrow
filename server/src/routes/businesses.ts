@@ -19,6 +19,11 @@ import {
 } from '../services/subscription';
 import { getPaymentProvider } from '../services/payments';
 import { applyCredit, attachReferral, summary as referralSummary } from '../services/referral';
+import {
+  addMenuImage, decodeImageDataUrl, deleteMenuImage, findMenuImage, listMenuImages, reorderMenuImages,
+} from '../services/menu';
+import { customerStats, listCustomers, listWithdrawals } from '../services/customers';
+import { getStorage, storageStatus } from '../services/storage';
 import { resolveUpiPayeeName, resolveUpiVpa } from '../services/payments/upi';
 import { notify, notifyAdmins } from '../services/notifications';
 import { env } from '../env';
@@ -53,6 +58,7 @@ export function businessRouter(db: Db): Router {
     const destinations = db.all('SELECT * FROM destinations WHERE business_id = ? ORDER BY position, created_at', [businessId]);
     const entitlement = refreshEntitlement(db, businessId);
     const order = db.get('SELECT * FROM card_orders WHERE business_id = ? ORDER BY created_at DESC LIMIT 1', [businessId]);
+    const menuImages = listMenuImages(db, businessId);
     return {
       business: {
         id: business.id, name: business.name, slug: business.slug, category: business.category,
@@ -73,6 +79,7 @@ export function businessRouter(db: Db): Router {
         id: d.id, kind: d.kind, label: d.label, url: d.url, position: d.position, enabled: Number(d.enabled) === 1,
       })),
       entitlement,
+      menuImages,
       cardOrder: order
         ? {
             id: order.id, status: order.status, createdAt: order.created_at, trackingCarrier: order.tracking_carrier,
@@ -435,6 +442,96 @@ export function businessRouter(db: Db): Router {
       businessId: req.params.businessId, kind: 'card_order_created', title: 'A physical card order needs handling',
     });
     res.status(201).json({ order: db.get('SELECT * FROM card_orders WHERE id = ?', [id]) });
+  }));
+
+  router.get('/:businessId/menu-images', requireBusiness(db), asyncHandler((req, res) => {
+    res.json({ menuImages: listMenuImages(db, req.params.businessId) });
+  }));
+
+  /**
+   * One photo per request. The page resizes before it uploads, so the body stays under the JSON
+   * limit even from a phone camera, and the bytes are checked to be a real image, not just a
+   * plausible data URL.
+   */
+  router.post('/:businessId/menu-images', requireBusiness(db), entitled, asyncHandler(async (req, res) => {
+    const input = z
+      .object({
+        dataUrl: z.string().min(40),
+        width: z.number().int().min(1).max(10000).optional().nullable(),
+        height: z.number().int().min(1).max(10000).optional().nullable(),
+      })
+      .parse(req.body);
+    const decoded = decodeImageDataUrl(input.dataUrl);
+    const stored = await getStorage().put({
+      buffer: decoded.buffer, contentType: decoded.contentType, ext: decoded.ext, prefix: 'menu',
+    });
+    const image = addMenuImage(db, {
+      businessId: req.params.businessId,
+      profileId: req.user!.id,
+      stored,
+      width: input.width ?? null,
+      height: input.height ?? null,
+      contentType: decoded.contentType,
+    });
+    audit(db, {
+      actorId: req.user!.id, actorEmail: req.user!.email, action: 'menu_image.added', entityType: 'menu_image',
+      entityId: image.id, businessId: req.params.businessId,
+      metadata: { bytes: image.bytes, backend: stored.backend, position: image.position },
+    });
+    res.status(201).json({ image, menuImages: listMenuImages(db, req.params.businessId), storage: storageStatus() });
+  }));
+
+  router.patch('/:businessId/menu-images/order', requireBusiness(db), entitled, asyncHandler((req, res) => {
+    const { ids } = z.object({ ids: z.array(z.string()).min(1).max(24) }).parse(req.body);
+    const images = reorderMenuImages(db, req.params.businessId, ids);
+    audit(db, {
+      actorId: req.user!.id, actorEmail: req.user!.email, action: 'menu_image.reordered', entityType: 'menu_image',
+      entityId: req.params.businessId, businessId: req.params.businessId, metadata: { order: ids },
+    });
+    res.json({ menuImages: images });
+  }));
+
+  router.delete('/:businessId/menu-images/:imageId', requireBusiness(db), entitled, asyncHandler(async (req, res) => {
+    const row = findMenuImage(db, req.params.businessId, req.params.imageId);
+    if (!row) throw notFound('That photo is not on this page.');
+    const removed = deleteMenuImage(db, req.params.businessId, req.params.imageId);
+    try {
+      await getStorage().remove(row.storage_key as string);
+    } catch {
+      // The row is gone, so the page no longer shows it. A leftover object in the bucket is
+      // reported in the log rather than failing the request the owner already completed.
+      console.error(`[menu] stored object ${row.storage_key} could not be removed`);
+    }
+    audit(db, {
+      actorId: req.user!.id, actorEmail: req.user!.email, action: 'menu_image.removed', entityType: 'menu_image',
+      entityId: req.params.imageId, businessId: req.params.businessId, metadata: { key: removed?.storage_key },
+    });
+    res.json({ ok: true, menuImages: listMenuImages(db, req.params.businessId) });
+  }));
+
+  /**
+   * The owner's own customer list. The business comes from the path and the membership guard, never
+   * from a query parameter, so an owner cannot ask for another business's rows or totals.
+   */
+  router.get('/:businessId/customers', requireBusiness(db), asyncHandler((req, res) => {
+    const consent = String(req.query.consent || 'all');
+    if (!['all', 'whatsapp', 'sms', 'none', 'removed'].includes(consent)) throw badRequest('Unknown consent filter.');
+    const month = req.query.birthdayMonth ? Number(req.query.birthdayMonth) : null;
+    if (month !== null && (!Number.isInteger(month) || month < 1 || month > 12)) throw badRequest('Birthday month must be 1 to 12.');
+    const page = listCustomers(db, {
+      businessId: req.params.businessId,
+      q: req.query.q ? String(req.query.q).trim().slice(0, 80) : undefined,
+      consent: consent as 'all' | 'whatsapp' | 'sms' | 'none' | 'removed',
+      birthdayMonth: month,
+      limit: req.query.limit ? Number(req.query.limit) : 50,
+      offset: req.query.offset ? Number(req.query.offset) : 0,
+    });
+    res.json({ ...page, count: page.customers.length, stats: customerStats(db, req.params.businessId) });
+  }));
+
+  /** Who asked to stop, so a rise in removals is something the owner can see and question. */
+  router.get('/:businessId/customers/withdrawals', requireBusiness(db), asyncHandler((req, res) => {
+    res.json({ withdrawals: listWithdrawals(db, req.params.businessId, 100) });
   }));
 
   router.get('/:businessId/referrals', requireBusiness(db), asyncHandler((req, res) => {

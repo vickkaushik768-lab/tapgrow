@@ -11,6 +11,7 @@ import { refreshEntitlement, verifyPayment, rejectPayment, markPaidByAdmin, getP
 import { cardArtworkPdf, qrUrl } from '../services/qr';
 import { notify } from '../services/notifications';
 import { resolveUpiVpa } from '../services/payments/upi';
+import { customerStats, customersCsv, listCustomers, listWithdrawals, restoreCustomer } from '../services/customers';
 
 const ORDER_FLOW: Record<string, string[]> = {
   pending: ['confirmed', 'canceled'],
@@ -333,6 +334,69 @@ export function adminRouter(db: Db): Router {
         businesses: Number(u.businesses), createdAt: u.created_at, lastLoginAt: u.last_login_at,
       })),
     });
+  }));
+
+  /**
+   * Captured customers. Read-only: a customer is created by the customer on the public page, and
+   * consent is never granted or withdrawn from here, because an admin typing a tick is not
+   * evidence that the customer agreed to anything.
+   */
+  router.get('/customers/stats', asyncHandler((_req, res) => {
+    res.json(customerStats(db));
+  }));
+
+  router.get('/customers', asyncHandler((req, res) => {
+    const consent = String(req.query.consent || 'all');
+    const allowed = ['all', 'whatsapp', 'sms', 'none', 'removed'];
+    if (!allowed.includes(consent)) throw badRequest('Unknown consent filter.');
+    const month = req.query.birthdayMonth ? Number(req.query.birthdayMonth) : null;
+    if (month !== null && (!Number.isInteger(month) || month < 1 || month > 12)) throw badRequest('Birthday month must be 1 to 12.');
+    const page = listCustomers(db, {
+      businessId: req.query.businessId ? String(req.query.businessId) : undefined,
+      q: req.query.q ? String(req.query.q).trim().slice(0, 80) : undefined,
+      consent: consent as 'all' | 'whatsapp' | 'sms' | 'none' | 'removed',
+      birthdayMonth: month,
+      limit: req.query.limit ? Number(req.query.limit) : 50,
+      offset: req.query.offset ? Number(req.query.offset) : 0,
+    });
+    // Totals follow the filter: a filtered view must not sit under platform-wide counts.
+    res.json({ ...page, count: page.customers.length, stats: customerStats(db, req.query.businessId ? String(req.query.businessId) : undefined) });
+  }));
+
+  router.get('/customers/withdrawals', asyncHandler((req, res) => {
+    res.json({
+      withdrawals: listWithdrawals(db, req.query.businessId ? String(req.query.businessId) : undefined, 100),
+    });
+  }));
+
+  /**
+   * Puts a number back after the customer asks to be added again. It clears the block only: consent
+   * stays at zero, so the customer has to tick a box themselves before anything can be sent.
+   */
+  router.post('/customers/:customerId/restore', asyncHandler((req, res) => {
+    const { note } = z.object({ note: z.string().trim().min(3).max(300) }).parse(req.body);
+    const customer = restoreCustomer(db, req.params.customerId, { id: req.user!.id, email: req.user!.email }, note);
+    if (!customer) throw notFound('Customer not found.');
+    audit(db, {
+      actorId: req.user!.id, actorEmail: req.user!.email, action: 'customer.restored', entityType: 'customer',
+      entityId: req.params.customerId, businessId: customer.business_id as string, metadata: { note },
+    });
+    res.json({ ok: true, customer: { id: customer.id, marketingEligible: false } });
+  }));
+
+  router.get('/customers.csv', asyncHandler((req, res) => {
+    const businessId = req.query.businessId ? String(req.query.businessId) : undefined;
+    const csv = customersCsv(db, businessId);
+    // Personal data leaving the system is worth a record of who took it and when.
+    audit(db, {
+      actorId: req.user!.id, actorEmail: req.user!.email, action: 'customers.exported', entityType: 'customer',
+      entityId: businessId || 'all', businessId: businessId || null,
+      metadata: { scope: businessId ? 'business' : 'all' },
+    });
+    const stamp = new Date().toISOString().slice(0, 10);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="tapgrow-customers-${stamp}.csv"`);
+    res.send(csv);
   }));
 
   router.get('/audit-logs', asyncHandler((req, res) => {

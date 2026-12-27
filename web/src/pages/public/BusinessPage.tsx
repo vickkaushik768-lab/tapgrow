@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../../lib/api';
 import { Button, Field, Input, Spinner, Textarea, useToast } from '../../components/ui';
+import { CaptureCard } from '../../components/CaptureCard';
 
 interface Hours { day: number; open: string; close: string; closed?: boolean }
 interface Landing {
@@ -15,6 +17,7 @@ interface Landing {
   mapsUrl?: string | null;
   openingHours?: Hours[] | null;
   feedbackEnabled?: boolean;
+  menuImages?: { id: string; url: string; width: number | null; height: number | null }[];
 }
 
 const KIND_ICON: Record<string, React.ReactNode> = {
@@ -57,6 +60,7 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {
   const [data, setData] = useState<Landing | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showHours, setShowHours] = useState(false);
+  const [menuAt, setMenuAt] = useState<number | null>(null);
   const [showFeedback, setShowFeedback] = useState(false);
   const [feedback, setFeedback] = useState({ name: '', phone: '', rating: 0, message: '' });
   const [feedbackBusy, setFeedbackBusy] = useState(false);
@@ -72,6 +76,16 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {
   }, [demo, slug]);
 
   const state = useMemo(() => openState(data?.openingHours), [data?.openingHours]);
+
+  // While a menu photo fills the screen, the page behind it must not scroll.
+  useEffect(() => {
+    if (menuAt === null) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, [menuAt]);
 
   async function open(destination: { id: string; kind: string; url: string }) {
     try {
@@ -135,7 +149,11 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {
 
   const initials = data.business.name.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase();
   const quick = data.destinations.filter((d) => ['google_review', 'whatsapp', 'phone'].includes(d.kind));
-  const rest = data.destinations.filter((d) => !['google_review', 'whatsapp', 'phone'].includes(d.kind));
+  const menuImages = data.menuImages || [];
+  // A photographed menu replaces the menu link; the link stays for businesses without photos.
+  const rest = data.destinations.filter(
+    (d) => !['google_review', 'whatsapp', 'phone'].includes(d.kind) && !(d.kind === 'menu' && menuImages.length > 0),
+  );
 
   return (
     <div className="min-h-screen bg-cream">
@@ -203,6 +221,35 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {
               </button>
             ))}
           </div>
+        ) : null}
+
+        {menuImages.length > 0 ? (
+          <div className="mt-4 px-5">
+            <div className="rounded-2xl border border-hairline bg-white p-4 shadow-soft">
+              <div className="flex items-baseline justify-between">
+                <p className="text-sm font-medium">Menu</p>
+                <p className="text-[0.68rem] text-muted">{menuImages.length} photo{menuImages.length === 1 ? '' : 's'}</p>
+              </div>
+              <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
+                {menuImages.map((image, index) => (
+                  <button
+                    key={image.id}
+                    type="button"
+                    onClick={() => setMenuAt(index)}
+                    aria-label={`Open menu photo ${index + 1} of ${menuImages.length}`}
+                    className="shrink-0 overflow-hidden rounded-xl border border-hairline transition hover:-translate-y-0.5 hover:shadow-lift"
+                  >
+                    <img src={image.url} alt={`Menu, page ${index + 1}`} loading="lazy" className="h-40 w-28 object-cover" />
+                  </button>
+                ))}
+              </div>
+              <p className="mt-2 text-[0.68rem] text-muted">Tap a photo to read it full size.</p>
+            </div>
+          </div>
+        ) : null}
+
+        {!data.business.isDemo ? (
+          <CaptureCard slug={data.business.slug} businessName={data.business.name} scanId={scanId} />
         ) : null}
 
         <div className="mt-3 space-y-2.5 px-5">
@@ -297,6 +344,45 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {
               )}
             </div>
           </div>
+        ) : null}
+
+        {menuAt !== null && menuImages[menuAt] ? createPortal(
+          <div className="fixed inset-0 z-50 flex flex-col bg-ink" role="dialog" aria-modal="true" aria-label="Menu photo">
+            <div className="flex items-center justify-between px-4 py-3 text-cream">
+              <span className="text-xs tracking-wide">{menuAt + 1} / {menuImages.length}</span>
+              <button type="button" onClick={() => setMenuAt(null)} aria-label="Close menu photo" className="rounded-lg border border-white/20 px-3 py-1 text-sm">
+                Close
+              </button>
+            </div>
+            <div className="flex flex-1 items-center justify-center overflow-auto px-2 pb-4">
+              <img
+                src={menuImages[menuAt].url}
+                alt={`Menu, page ${menuAt + 1} of ${menuImages.length}`}
+                className="max-h-full max-w-full rounded-lg object-contain"
+              />
+            </div>
+            {menuImages.length > 1 ? (
+              <div className="flex items-center justify-between gap-3 px-4 pb-5 text-cream">
+                <button
+                  type="button"
+                  onClick={() => setMenuAt((at) => (at === null ? null : Math.max(0, at - 1)))}
+                  disabled={menuAt === 0}
+                  className="rounded-lg border border-white/20 px-4 py-2 text-sm disabled:opacity-40"
+                >
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMenuAt((at) => (at === null ? null : Math.min(menuImages.length - 1, at + 1)))}
+                  disabled={menuAt === menuImages.length - 1}
+                  className="rounded-lg border border-white/20 px-4 py-2 text-sm disabled:opacity-40"
+                >
+                  Next
+                </button>
+              </div>
+            ) : null}
+          </div>,
+          document.body,
         ) : null}
 
         <div className="mt-10 text-center">

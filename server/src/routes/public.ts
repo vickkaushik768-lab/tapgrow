@@ -2,7 +2,7 @@ import { Router, type Request, type Response, type NextFunction } from 'express'
 import { z } from 'zod';
 import type { Db } from '../db';
 import { asyncHandler } from '../lib/http';
-import { notFound } from '../lib/errors';
+import { badRequest, notConfigured, notFound } from '../lib/errors';
 import { nowIso, uuid } from '../lib/ids';
 import { deviceCategory, osFamily } from '../services/analytics';
 import { getPlan } from '../services/subscription';
@@ -11,9 +11,14 @@ import { CATEGORY_LABELS, type Category } from '../lib/validate';
 import { mapsLink } from '../services/business';
 import { env } from '../env';
 import { qrPng, qrUrl } from '../services/qr';
+import { consentPolicy } from '../services/consent';
+import { allowCapture, allowWithdrawal, captureCustomer, withdrawCustomer } from '../services/customers';
+import { notify } from '../services/notifications';
+import { pushSnapshotNow } from '../services/dbSync';
 import { storageStatus } from '../services/storage';
 import { visitorHash } from '../lib/privacy';
 import { recordReferralVisit } from '../services/referral';
+import { listMenuImages } from '../services/menu';
 
 function landingPayload(db: Db, businessId: string, isDemo: boolean) {
   const business = db.get('SELECT * FROM businesses WHERE id = ?', [businessId])!;
@@ -38,6 +43,8 @@ function landingPayload(db: Db, businessId: string, isDemo: boolean) {
     page: page ? { headline: page.headline, subheadline: page.subheadline, theme: page.theme } : null,
     destinations: destinations.map((d) => ({ id: d.id, kind: d.kind, label: d.label, url: d.url })),
     coverImageUrl: business.cover_image_url ?? null,
+    // A menu is photographed, not linked: the page shows these in the owner's order.
+    menuImages: listMenuImages(db, businessId),
     mapsUrl: mapsLink(business.address as string, business.maps_url as string),
     openingHours: business.opening_hours ? JSON.parse(business.opening_hours as string) : null,
     feedbackEnabled: true,
@@ -139,7 +146,7 @@ export function publicRouter(db: Db): Router {
         slug: z.string().trim().min(1).max(80),
         destinationId: z.string().uuid().optional().nullable(),
         kind: z.string().trim().min(1).max(40),
-        scanId: z.string().uuid().optional().nullable(),
+        scanId: z.string().trim().max(64).optional().nullable(),
       })
       .parse(req.body);
     const page = db.get('SELECT business_id FROM landing_pages WHERE slug = ?', [input.slug]);
@@ -150,15 +157,147 @@ export function publicRouter(db: Db): Router {
     const destination = input.destinationId
       ? db.get('SELECT id, kind FROM destinations WHERE id = ? AND business_id = ?', [input.destinationId, page.business_id])
       : null;
+    // Only a real scan id is stored: the column is UUID on the Postgres target, and a stray query
+    // parameter should never fail a customer's click.
+    const scanId = input.scanId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.scanId)
+      ? input.scanId
+      : null;
     db.run(
       `INSERT INTO click_events (id, business_id, destination_id, kind, occurred_at, device_category, scan_id)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
       [
         uuid(), page.business_id, destination?.id ?? null, destination?.kind ?? input.kind, nowIso(),
-        deviceCategory(String(req.headers['user-agent'] || '')), input.scanId ?? null,
+        deviceCategory(String(req.headers['user-agent'] || '')), scanId,
       ],
     );
     res.status(202).json({ ok: true, recorded: true });
+  }));
+
+  /**
+   * The consent wording and its version, served to the page so the text a customer reads is the
+   * same text the server stores. The page keeps no copy of its own.
+   */
+  router.get('/consent', asyncHandler((_req, res) => {
+    res.json(consentPolicy());
+  }));
+
+  /**
+   * A customer leaves their details on a business's public page. The number is captured, not
+   * subscribed: marketing eligibility comes only from a ticked box, and the exact wording the
+   * customer saw is recorded with it.
+   */
+  router.post('/customers', publicWriteRateLimit, asyncHandler((req, res) => {
+    const input = z
+      .object({
+        slug: z.string().trim().min(1).max(80),
+        fullName: z.string().trim().min(2).max(80),
+        phone: z.string().trim().min(7).max(20),
+        birthMonth: z.union([z.number().int().min(1).max(12), z.string()]).optional().nullable(),
+        birthDay: z.union([z.number().int().min(1).max(31), z.string()]).optional().nullable(),
+        consent: z
+          .object({ whatsapp: z.boolean().optional(), sms: z.boolean().optional() })
+          .optional()
+          .nullable(),
+        scanId: z.string().trim().max(64).optional().nullable(),
+      })
+      .parse(req.body);
+
+    if (env.captureRequireOtp) {
+      // Never a fake code: with the flag on and no provider configured, the capture is refused
+      // and says so, rather than pretending a number was verified.
+      throw notConfigured('Phone verification (OTP) is switched on but no OTP provider is configured, so customer capture is paused.');
+    }
+
+    const page = db.get('SELECT business_id, published FROM landing_pages WHERE slug = ?', [input.slug]);
+    if (!page) throw notFound('That page does not exist.');
+    const business = db.get('SELECT id, status, is_demo FROM businesses WHERE id = ?', [page.business_id]);
+    if (!business || business.status === 'suspended') throw notFound('That page is not available.');
+    if (Number(business.is_demo) === 1) throw notFound('That page is a sample and does not collect customer details.');
+    if (Number(page.published) !== 1 && Number(business.is_demo) !== 1) throw notFound('That page is not published yet.');
+
+    // The same salted, daily-rotating visitor key the scan events use: never a bare IP hash.
+    const caller = visitorHash(req.ip, String(req.headers['user-agent'] || ''));
+    if (!allowCapture(business.id as string, input.phone, caller)) {
+      throw badRequest('Too many attempts from this number or device. Try again in an hour.');
+    }
+
+    const result = captureCustomer(db, {
+      businessId: business.id as string,
+      landingSlug: input.slug,
+      // A scan id from the QR redirect is a UUID; anything else in the query string is ignored
+      // rather than allowed to fail the capture.
+      scanId: input.scanId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.scanId)
+        ? input.scanId
+        : null,
+      fullName: input.fullName,
+      phone: input.phone,
+      birthMonth: input.birthMonth ?? null,
+      birthDay: input.birthDay ?? null,
+      consent: { whatsapp: input.consent?.whatsapp === true, sms: input.consent?.sms === true },
+      ipHash: caller,
+      userAgent: String(req.headers['user-agent'] || ''),
+    });
+
+    // A customer list is the one thing that must not be lost, so this write is pushed to the
+    // private snapshot straight away instead of waiting for the fifteen-second tick.
+    pushSnapshotNow();
+
+    // One status and one message for every accepted capture. A different answer for a known number,
+    // or for one that opted out, would let a stranger probe a business's list by trying numbers.
+    res.status(201).json({
+      customer: { id: result.customerId },
+      message: 'Saved. Your details are with this business.',
+    });
+  }));
+
+  /**
+   * A request to stop. Answered the same way whether or not the number is on the list, so the
+   * endpoint cannot be used to find out who is. Marketing stops immediately rather than waiting for
+   * an admin, because the safe direction for a privacy request is to stop first.
+   */
+  router.post('/customers/withdrawal', publicWriteRateLimit, asyncHandler((req, res) => {
+    const input = z
+      .object({ slug: z.string().trim().min(1).max(80), phone: z.string().trim().min(7).max(20) })
+      .parse(req.body);
+
+    // The same publication rule as capture: a draft or suspended page collects nothing, including
+    // removal requests, so a slug that is not live cannot be used to write rows.
+    const page = db.get('SELECT business_id, published FROM landing_pages WHERE slug = ?', [input.slug]);
+    if (!page) throw notFound('That page does not exist.');
+    const business = db.get('SELECT id, status, is_demo, owner_id, name FROM businesses WHERE id = ?', [page.business_id]);
+    if (!business || business.status === 'suspended') throw notFound('That page is not available.');
+    if (Number(business.is_demo) === 1) throw notFound('That page is a sample and does not collect customer details.');
+    if (Number(page.published) !== 1) throw notFound('That page is not published yet.');
+
+    const caller = visitorHash(req.ip, String(req.headers['user-agent'] || ''));
+    if (!allowWithdrawal(business.id as string, input.phone, caller)) {
+      throw badRequest('Too many removal requests from this device or for this number. Try again in an hour.');
+    }
+
+    const result = withdrawCustomer(db, {
+      businessId: business.id as string,
+      phone: input.phone,
+      source: 'qr_page',
+      ipHash: caller,
+      userAgent: String(req.headers['user-agent'] || ''),
+    });
+    pushSnapshotNow();
+
+    // The owner is told every time, so a rise in removals is visible as it happens rather than as a
+    // number on a screen a week later. This is the only defence against someone emptying a list.
+    if (result.recorded) {
+      notify(db, {
+        profileId: business.owner_id as string,
+        businessId: business.id as string,
+        kind: 'customer_withdrawal',
+        title: 'A customer asked to stop offers',
+        body: `${input.phone.trim()} asked to be removed from ${business.name}. They will not be messaged again unless they ask to be added back. If that was not them, tell us and we can add them back.`,
+      });
+    }
+
+    res.status(202).json({
+      message: 'If that number is on this business\u2019s list, it has been removed and will not be messaged again.',
+    });
   }));
 
   /** A visit to a referral link. Counted once per visitor per day, with no personal data stored. */

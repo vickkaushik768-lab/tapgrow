@@ -123,3 +123,67 @@ key.
 
 Not tested: running the APK on a device or emulator. This environment has no KVM, so there is
 no emulator; the first real run will be on Vicky's phone.
+
+## 27 December 2026 — customer capture run
+
+```
+npx tsc -p tsconfig.json --noEmit   → clean
+npm run build:web                   → vite build, clean
+npm run build:server                → esbuild bundle, dist/server.cjs
+npx vitest run --config vitest.config.ts → 60 passed (46 existing + 14 new)
+```
+
+New: `tests/api/customers.test.ts`, 14 tests.
+
+- Mobile normalisation: `9876543210`, `98765 43210`, `+91 98765-43210`, `09876543210` and
+  `919876543210` all become `+919876543210`; a 5-digit number, a US number and an empty string are
+  refused
+- Consent copy is served with a version and one entry per channel
+- A capture with no tick creates the customer and leaves it not eligible; both channels are recorded
+  as declined, with the version attached
+- A ticked box stores the served text and a hash that matches `sha256(text)`, plus a hashed IP and
+  the source
+- The same number twice on one business stays one row, keeps the grant when the box is unticked
+  later, and updates the name
+- The same number on two businesses is two rows with separate consent
+- A bad number, an impossible birthday (30 February) and a one-character name are rejected
+- A birthday is stored as day and month with no year column
+- An unpublished page and the sample page both refuse capture
+- The sixth capture of one number inside an hour is refused
+- The admin list is closed to anonymous callers; the admin sees the row with its consent version and
+  the totals; the consent filter and birthday-month filter work; an invalid month is a 400
+- The CSV carries the consent version, never the wording, and writes a `customers.exported` audit row
+
+Browser check, run locally on a seeded instance, screenshots kept in `/downloads/tapgrow-capture/`:
+the phone page renders unchanged, the hours panel opens, the capture card expands, the form fills,
+the thank-you state replaces it, and the admin list renders at 1280 and at 390 with no console
+errors.
+
+Not tested, because they cannot be: real OTP, WhatsApp delivery, coupons, STOP handling. Nothing in
+this change claims any of them.
+
+## 27 December 2026 — customer capture, review pass 1
+
+```
+npx tsc -p tsconfig.json --noEmit   → clean
+npm run build:web                   → clean
+npm run build:server                → clean
+npx vitest run --config vitest.config.ts → 70 passed (46 existing + 24 capture)
+```
+
+New tests that fail on the pre-review code:
+
+- A stranger submitting a different name and birthday cannot change either on an existing customer
+- A withdrawal stops marketing at once, cannot be undone by a fresh tick, answers the same for an
+  unknown number, and is restored by an admin as a cleared block with consent still at zero
+- New, known and removed numbers get an identical status and an identical message
+- Five captures at one business do not block the same number at another
+- A capture whose second evidence insert fails leaves neither a customer row nor a consent row, and
+  `Db.transaction` rolls back on throw
+- The export carries per-channel wording and hashes, prefixes a formula-shaped name with an
+  apostrophe, and forces `+91` to text
+- Paging reports the real total and `hasMore`
+
+Browser check on a fresh instance, screenshots in `/downloads/tapgrow-capture/`: two customers, one
+eligible and one removed, the removal form and its confirmation, the admin list at 1280 and 390 with
+the removed badge and the Add back action. No console errors.

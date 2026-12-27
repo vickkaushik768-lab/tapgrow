@@ -92,6 +92,10 @@ export const env = {
   storageEphemeral: bool('STORAGE_EPHEMERAL', true),
   maxLogoBytes: num('MAX_LOGO_BYTES', 512 * 1024),
   seedDemo: bool('SEED_DEMO', true),
+  // Customer capture on the public page. OTP is not built (SMS needs DLT registration, WhatsApp
+  // needs Meta), so the flag exists and defaults to off. Switching it on refuses captures with a
+  // clear not_configured error instead of ever pretending a number was verified.
+  captureRequireOtp: bool('CAPTURE_REQUIRE_OTP', false),
 };
 
 export type Env = typeof env;

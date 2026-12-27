@@ -18,6 +18,34 @@
 - [x] Tests: 31 unit/API, 10 browser (desktop + mobile)
 - [x] Docs: setup, UPI, deployment, security audit, readiness, launch steps
 
+## Customer capture (branch `feature/customer-capture`)
+
+- [x] `customers` and `customer_consents` tables, SQLite applied and Postgres mirror written
+- [x] Public capture endpoint with Indian mobile normalisation, birthday as day and month, per-channel consent
+- [x] Consent wording served from the server and stored verbatim with a version and a hash
+- [x] Capture card on the business page, above the destination links, hidden on the sample page
+- [x] Admin Customers screen: totals, filters, search, CSV export, export audited
+- [x] Snapshot pushed immediately after a capture
+- [x] 14 API tests, all numbers fictional
+- [x] Withdrawal path: request from the page, immediate stop, evidence row, admin Add back with a note and an audit entry
+- [x] Capture writes the customer row and its evidence rows in one transaction
+- [x] Per-channel evidence in the export, formula-safe cells, paged admin list
+- [ ] OTP verification (blocked: DLT registration for SMS, Meta for WhatsApp templates)
+- [ ] Coupons issued on capture (no coupon system exists yet)
+- [ ] STOP/NO opt-out handling on an inbound channel (lands with the WhatsApp work)
+
+## Menu photos and owner customers (same branch)
+
+- [x] `business_menu_images` table, SQLite 0011 applied and Postgres mirror written
+- [x] Owner uploads several photos, orders them, removes them; 12 per business
+- [x] Photos resized in the browser before upload, so a phone photo fits the JSON limit
+- [x] Public page shows the photos as tappable images with a full-screen viewer, and hides the menu
+      link while photos exist
+- [x] Files go to the public image bucket, never the private snapshot bucket
+- [x] Owner customer list at `/app/customers`, scoped to their business, with removal requests
+- [x] Referral section removed from the dashboard and the admin panel; tables and endpoints kept
+- [ ] On-device Android check of the file picker (no emulator in the sandbox)
+
 ## Not implemented (and why)
 
 - [ ] Razorpay adapter — a stub that throws, by the owner's instruction to use UPI
