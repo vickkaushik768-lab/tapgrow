@@ -52,6 +52,9 @@ export const env = {
   databasePath: str('DATABASE_PATH', path.resolve(process.cwd(), 'data', 'tapgrow.db')),
   databaseUrl: str('DATABASE_URL', ''),
   dbSyncSeconds: num('DB_SYNC_SECONDS', 15),
+  // The SQLite snapshot holds every account, so it lives in a PRIVATE bucket. The public
+  // storage bucket is for images the product serves to browsers and nothing else.
+  dbSyncBucket: str('DB_SYNC_BUCKET', 'tapgrow-private'),
 
   // auth
   authMode: (str('AUTH_MODE', 'local') as 'local' | 'supabase'),

@@ -11,6 +11,7 @@ import { createSession, destroyAllSessions, destroySession, requireAuth, SESSION
 import { sendMail, resetMail, verificationMail } from '../lib/mailer';
 import { audit } from '../lib/audit';
 import { authRateLimit } from '../lib/ratelimit';
+import { pushSnapshotNow } from '../services/dbSync';
 
 export function authRouter(db: Db): Router {
   const router = Router();
@@ -57,6 +58,8 @@ export function authRouter(db: Db): Router {
       const session = createSession(db, id, req.headers['user-agent']);
       res.cookie(SESSION_COOKIE, session.token, cookieOptions());
       audit(db, { actorId: id, actorEmail: input.email, action: 'auth.registered', entityType: 'profile', entityId: id });
+      // A new account is durable at once, not up to DB_SYNC_SECONDS later.
+      pushSnapshotNow();
       res.status(201).json({ user: publicUser(db.get('SELECT * FROM profiles WHERE id = ?', [id])!) });
     }),
   );

@@ -23,6 +23,7 @@ if (applied.length) console.log(`[db] applied migrations: ${applied.join(', ')}`
 if (env.seedDemo) seedDemo(db, { adminEmail: env.adminEmail || undefined, adminPassword: env.adminPassword || undefined });
 
 startDbSync(dbPath);
+console.log(`[db-sync] snapshots go to the private bucket ${env.dbSyncBucket} every ${env.dbSyncSeconds}s`);
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   process.on(signal, () => {
     void pushSnapshot(dbPath).finally(() => process.exit(0));

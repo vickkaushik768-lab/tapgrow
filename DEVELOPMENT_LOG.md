@@ -138,3 +138,17 @@ run here before the file was created.
 
 - The Android wrapper lives in android/ and touches no runtime code; the live service was re-verified after the merge (health, QR redirect, public page, sign-in).
 - The release keystore is not in the repo. It is stored in the private Supabase bucket tapgrow-private at android/tapgrow-release.keystore, and the store and key passwords are in the user's vault under "TapGrow APK signing keystore - store password (key alias tapgrow)" and "... - key password (key alias tapgrow)". Build steps: docs/ANDROID_SIGNING.md.
+
+## The database snapshot moved to a private bucket (27 Dec)
+
+- The snapshot was being written to `business-logos`, which is a public bucket. That object is a
+  full copy of the SQLite file: every email address, every password hash, every business record.
+  It answered HTTP 200 to anyone who knew the URL. It now goes to `tapgrow-private`
+  (`DB_SYNC_BUCKET`, created at boot if missing, and the app refuses to use a public bucket).
+- Reads of the snapshot meta are cache-busted. A stale meta would point a boot at an older
+  snapshot and silently roll the product back.
+- The first boot after this change copies the snapshot out of the public bucket into the private
+  one, restores from it, and only then deletes the public copy.
+- If the restore cannot complete, uploads stop for that instance rather than replacing a good
+  stored snapshot with a freshly seeded database.
+- A signup now pushes a snapshot immediately instead of waiting for the fifteen-second tick.
