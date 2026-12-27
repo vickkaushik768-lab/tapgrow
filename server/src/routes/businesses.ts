@@ -18,6 +18,7 @@ import {
   cancelSubscription, getPlan, getSubscription, listPayments, nextPeriod, refreshEntitlement, startTrial, submitPayment,
 } from '../services/subscription';
 import { getPaymentProvider } from '../services/payments';
+import { applyCredit, attachReferral, summary as referralSummary } from '../services/referral';
 import { resolveUpiPayeeName, resolveUpiVpa } from '../services/payments/upi';
 import { notify, notifyAdmins } from '../services/notifications';
 import { env } from '../env';
@@ -96,6 +97,8 @@ export function businessRouter(db: Db): Router {
     const input = businessInputSchema.parse(req.body);
     assertUniqueName(db, req.user!.id, input.name);
     const business = createBusiness(db, { ownerId: req.user!.id, ...input });
+    const referralCode = typeof req.body?.referralCode === 'string' ? req.body.referralCode : null;
+    attachReferral(db, business.id as string, referralCode, req.user!.email);
     audit(db, {
       actorId: req.user!.id, actorEmail: req.user!.email, action: 'business.created', entityType: 'business',
       entityId: business.id as string, businessId: business.id as string, metadata: { name: input.name, category: input.category },
@@ -432,6 +435,20 @@ export function businessRouter(db: Db): Router {
       businessId: req.params.businessId, kind: 'card_order_created', title: 'A physical card order needs handling',
     });
     res.status(201).json({ order: db.get('SELECT * FROM card_orders WHERE id = ?', [id]) });
+  }));
+
+  router.get('/:businessId/referrals', requireBusiness(db), asyncHandler((req, res) => {
+    res.json(referralSummary(db, req.params.businessId));
+  }));
+
+  router.post('/:businessId/referrals/apply-credit', requireBusiness(db), entitled, asyncHandler((req, res) => {
+    const result = applyCredit(db, req.params.businessId);
+    if (!result.monthsAdded) throw badRequest('There is no credit to apply yet.');
+    audit(db, {
+      actorId: req.user!.id, actorEmail: req.user!.email, action: 'referral.credit_applied', entityType: 'business',
+      entityId: req.params.businessId, businessId: req.params.businessId, metadata: { months: result.monthsAdded },
+    });
+    res.json({ ok: true, monthsAdded: result.monthsAdded, entitlement: refreshEntitlement(db, req.params.businessId) });
   }));
 
   router.get('/:businessId/feedback', requireBusiness(db), asyncHandler((req, res) => {

@@ -2,6 +2,7 @@ import { addDays, addMonths, nowIso, uuid } from '../lib/ids';
 import { badRequest, conflict, notFound } from '../lib/errors';
 import { audit } from '../lib/audit';
 import type { Db } from '../db';
+import { rewardReferrer } from './referral';
 
 export const PLAN_CODE = 'tapgrow_standard';
 
@@ -234,6 +235,7 @@ export function verifyPayment(db: Db, paymentId: string, adminId: string, adminE
     businessId: payment.business_id,
     metadata: { invoiceNo, amountPaise: payment.amount_paise, periodStart: payment.period_start, periodEnd: payment.period_end },
   });
+  rewardReferrer(db, payment.business_id as string);
   return db.get('SELECT * FROM payments WHERE id = ?', [paymentId])!;
 }
 

@@ -72,3 +72,9 @@ Screenshots for each step are in `screenshots/` (26 files, desktop and mobile) a
 - `npx vitest run`: 36 passed (14 unit, 22 API). New API tests cover the public payload (cover, Maps link derivation, opening hours), malformed opening hours rejected, feedback submit, owner list, status change, reply, cross-business isolation, and admin-only access.
 - `npm run test:e2e`: 12 passed (6 scenarios on desktop and mobile). New scenario submits private feedback on the public page and confirms it appears on the dashboard Feedback page, and that the review destination is still a plain outbound Google link.
 - Not tested: any Supabase storage call (adapter never executed, no credentials), and a real UPI payment against a bank app.
+
+## Update: referral programme
+
+- `npx vitest run`: 37 passed (14 unit, 23 API). The new test covers code generation, the share link, signup with a code, an unknown code being ignored, no credit before payment, a credit created when the admin verifies the referred business's first payment, applying the credit (a month added, days left above 30), and a second apply returning 400.
+- `npx tsc --noEmit` and `npm run build`: clean.
+- Not run yet: the Playwright suite for the new Referrals page, and the deploy of this section (the live site is still on the section 2-3 commit).

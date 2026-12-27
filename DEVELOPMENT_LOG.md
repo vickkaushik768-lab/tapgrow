@@ -49,3 +49,12 @@ One autonomous run: environment inspection, schema, API, services, UI, tests, do
 - Storage sits behind an interface: `services/storage/{provider,local,supabase}.ts`. The local disk provider is what runs today; the Supabase adapter is written but has never been executed (no project or keys). `GET /api/uploads/config` and the public page payload report which backend is live, and the dashboard shows the ephemeral-disk warning when `STORAGE_EPHEMERAL` is set.
 - New migration `db/migrations/sqlite/0005_profile_and_feedback.sql`: cover image, opening hours and Maps URL on businesses; `feedback` and `feedback_replies` tables.
 - Dashboard gains a Feedback page; the admin gains a Feedback page with status changes.
+
+## Section 4: referral and reward programme (backend and dashboard page, not yet deployed)
+
+- Every business gets a code (`TG` plus six characters) and a share link `/register?ref=CODE`. The code is created the first time the Referrals page is opened.
+- A new business that signs up through the link records a referral. An unknown code is ignored, a business cannot refer itself, and one business can be referred only once.
+- The reward is one month of account credit, created only when the referred business's first payment is verified by an admin. Nothing is paid in cash and no reward is linked to a Google review in any way.
+- The owner can apply a credit, which extends the current paid period, or the trial if the business is still trialing.
+- Dashboard page `/app/referrals` shows the code, the share link, invited businesses and credits. The register page captures `?ref=` and onboarding passes it to business creation.
+- New migration `db/migrations/sqlite/0006_referrals.sql`.

@@ -18,6 +18,7 @@ import PhysicalCard from './pages/app/PhysicalCard';
 import SettingsPage from './pages/app/Settings';
 import HelpPage from './pages/app/Help';
 import FeedbackPage from './pages/app/Feedback';
+import ReferralsPage from './pages/app/Referrals';
 import AdminOverview from './pages/admin/AdminOverview';
 import AdminBusinesses from './pages/admin/AdminBusinesses';
 import AdminPayments from './pages/admin/AdminPayments';
@@ -63,6 +64,7 @@ export default function App() {
           <Route path="settings" element={<SettingsPage />} />
           <Route path="help" element={<HelpPage />} />
           <Route path="feedback" element={<FeedbackPage />} />
+          <Route path="referrals" element={<ReferralsPage />} />
         </Route>
         <Route path="/app/onboarding" element={<Onboarding />} />
       </Route>

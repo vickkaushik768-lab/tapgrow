@@ -533,3 +533,59 @@ describe('public landing page, opening hours and private feedback', () => {
     expect(patched.status).toBe(200);
   });
 });
+
+describe('referral programme', () => {
+  it('earns a month for the referrer only after the referred business pays, and never touches reviews', async () => {
+    await registerUser(h.agent, 'ref-a@example.com');
+    const a = await createBusiness(h.agent, 'Referrer Cafe');
+    const aId = a.business.id as string;
+    const summary = await h.agent.get(`/api/businesses/${aId}/referrals`);
+    expect(summary.status).toBe(200);
+    expect(summary.body.code).toMatch(/^TG[A-Z0-9]{6}$/);
+    expect(summary.body.link).toContain(`ref=${summary.body.code}`);
+
+    const other = request.agent(h.app);
+    await registerUser(other as any, 'ref-b@example.com');
+    const b = await other.post('/api/businesses').send({
+      name: 'Referred Cafe', category: 'cafe', instagramUrl: 'https://instagram.com/referred', referralCode: summary.body.code,
+    });
+    expect(b.status).toBe(201);
+    const bId = b.body.business.id as string;
+    await other.post(`/api/businesses/${bId}/billing/trial`).send({});
+
+    // Signing up earns nothing yet.
+    let mine = await h.agent.get(`/api/businesses/${aId}/referrals`);
+    expect(mine.body.creditsAvailable).toBe(0);
+    expect(mine.body.invited).toHaveLength(1);
+    expect(mine.body.invited[0].status).toBe('signed_up');
+
+    // An unknown code is ignored rather than rejected.
+    const stranger = request.agent(h.app);
+    await registerUser(stranger as any, 'ref-c@example.com');
+    const c = await stranger.post('/api/businesses').send({ name: 'Stranger Cafe', category: 'cafe', instagramUrl: 'https://instagram.com/c', referralCode: 'TGNOPE00' });
+    expect(c.status).toBe(201);
+
+    // The reward lands only when the referred business actually pays.
+    const intent = await other.post(`/api/businesses/${bId}/billing/intent`).send({});
+    const pay = await other.post(`/api/businesses/${bId}/billing/payments`).send({ upiReference: '412345678902', intentId: intent.body.intent.id });
+    expect(pay.status).toBe(201);
+    const admin = request.agent(h.app);
+    const login = await admin.post('/api/auth/login').send(ADMIN);
+    expect(login.status).toBe(200);
+    const verify = await admin.post(`/api/admin/payments/${pay.body.payment.id}/verify`).send({});
+    expect(verify.status).toBe(200);
+
+    mine = await h.agent.get(`/api/businesses/${aId}/referrals`);
+    expect(mine.body.creditsAvailable).toBe(1);
+    expect(mine.body.invited[0].status).toBe('rewarded');
+
+    await h.agent.post(`/api/businesses/${aId}/billing/trial`).send({});
+    const applied = await h.agent.post(`/api/businesses/${aId}/referrals/apply-credit`).send({});
+    expect(applied.status).toBe(200);
+    expect(applied.body.monthsAdded).toBe(1);
+    expect(applied.body.entitlement.daysLeft).toBeGreaterThan(30);
+
+    const none = await h.agent.post(`/api/businesses/${aId}/referrals/apply-credit`).send({});
+    expect(none.status).toBe(400);
+  });
+});

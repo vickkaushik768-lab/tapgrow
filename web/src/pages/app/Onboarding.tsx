@@ -18,7 +18,9 @@ export default function Onboarding() {
     setBusy(true);
     setError(null);
     try {
-      const payload = Object.fromEntries(Object.entries(values).filter(([, v]) => v !== ''));
+      const payload: Record<string, unknown> = Object.fromEntries(Object.entries(values).filter(([, v]) => v !== ''));
+      const ref = localStorage.getItem('tg_ref');
+      if (ref) payload.referralCode = ref;
       const res = await api.post<any>('/api/businesses', payload);
       setCreated(res);
       localStorage.setItem('tg_business', res.business.id);
