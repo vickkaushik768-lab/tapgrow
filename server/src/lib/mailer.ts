@@ -38,12 +38,17 @@ export async function sendMail(db: Db, message: MailMessage): Promise<{ delivere
     });
     if (!res.ok) {
       const text = await res.text();
+      // A provider refusal must be visible in the host's log, not only on the outbox row:
+      // the common one is 403 because the sender is not allowed to mail that address yet.
+      console.error(`[mail:failed] ${message.kind} -> ${message.to}: provider ${res.status} ${text.slice(0, 200)}`);
       db.run(`UPDATE email_outbox SET status = 'failed', error = ? WHERE id = ?`, [text.slice(0, 500), id]);
       return { delivered: false, id, provider: 'resend' };
     }
+    console.log(`[mail:sent] ${message.kind} -> ${message.to} (${id})`);
     db.run(`UPDATE email_outbox SET status = 'sent', sent_at = ? WHERE id = ?`, [nowIso(), id]);
     return { delivered: true, id, provider: 'resend' };
   } catch (err) {
+    console.error(`[mail:failed] ${message.kind} -> ${message.to}: ${(err as Error).message.slice(0, 200)}`);
     db.run(`UPDATE email_outbox SET status = 'failed', error = ? WHERE id = ?`, [(err as Error).message.slice(0, 500), id]);
     return { delivered: false, id, provider: 'resend' };
   }
