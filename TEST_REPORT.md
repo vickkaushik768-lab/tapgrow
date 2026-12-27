@@ -78,3 +78,9 @@ Screenshots for each step are in `screenshots/` (26 files, desktop and mobile) a
 - `npx vitest run`: 37 passed (14 unit, 23 API). The new test covers code generation, the share link, signup with a code, an unknown code being ignored, no credit before payment, a credit created when the admin verifies the referred business's first payment, applying the credit (a month added, days left above 30), and a second apply returning 400.
 - `npx tsc --noEmit` and `npm run build`: clean.
 - Not run yet: the Playwright suite for the new Referrals page, and the deploy of this section (the live site is still on the section 2-3 commit).
+
+## Update: admin referral controls
+
+- `npx vitest run`: 39 passed (14 unit, 25 API). The new test covers a pending reward that cannot be applied, admin approval, then a successful apply; flagging a referral with a reason; switching the programme off for a business so a later signup with the same code is not recorded; and an owner being refused the admin endpoint.
+- `npx tsc --noEmit` and `npm run build`: clean.
+- Not yet deployed: this section is committed but the live site still runs the section 5 build.

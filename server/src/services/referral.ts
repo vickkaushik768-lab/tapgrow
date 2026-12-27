@@ -40,6 +40,12 @@ export function attachReferral(db: Db, referredBusinessId: string, rawCode: stri
   const owner = db.get('SELECT business_id FROM referral_codes WHERE code = ?', [code]);
   if (!owner) return;
   if (owner.business_id === referredBusinessId) return;
+  const referrer = db.get('SELECT referrals_enabled, owner_id FROM businesses WHERE id = ?', [owner.business_id]);
+  if (referrer && Number(referrer.referrals_enabled) === 0) return;
+  if (referrer && email) {
+    const referrerEmail = db.get('SELECT email FROM profiles WHERE id = ?', [referrer.owner_id]);
+    if (referrerEmail && String(referrerEmail.email).toLowerCase() === email.toLowerCase()) return;
+  }
   const already = db.get('SELECT id FROM referrals WHERE referred_business_id = ?', [referredBusinessId]);
   if (already) return;
   db.run(
@@ -60,7 +66,7 @@ export function rewardReferrer(db: Db, referredBusinessId: string): void {
   if (!referral) return;
   const now = nowIso();
   db.run(
-    'INSERT INTO reward_credits (id, business_id, months, reason, referral_id, created_at) VALUES (?,?,?,?,?,?)',
+    "INSERT INTO reward_credits (id, business_id, months, reason, referral_id, status, created_at) VALUES (?,?,?,?,?,'pending',?)",
     [uuid(), referral.referrer_business_id, Number(referral.reward_months) || 1, 'Referred business paid its first month', referral.id, now],
   );
   db.run("UPDATE referrals SET status = 'rewarded', converted_at = ? WHERE id = ?", [now, referral.id]);
@@ -73,6 +79,7 @@ export interface ReferralSummary {
   creditsAvailable: number;
   creditsApplied: number;
   monthsEarned: number;
+  pendingApproval: number;
 }
 
 export function summary(db: Db, businessId: string): ReferralSummary {
@@ -81,8 +88,8 @@ export function summary(db: Db, businessId: string): ReferralSummary {
     'SELECT referred_business_id, status, created_at FROM referrals WHERE referrer_business_id = ? ORDER BY created_at DESC',
     [businessId],
   );
-  const credits = db.all('SELECT months, applied_at FROM reward_credits WHERE business_id = ?', [businessId]);
-  const open = credits.filter((c) => !c.applied_at);
+  const credits = db.all('SELECT months, applied_at, status FROM reward_credits WHERE business_id = ?', [businessId]);
+  const open = credits.filter((c) => !c.applied_at && c.status === 'approved');
   return {
     code,
     link: referralLink(db, businessId),
@@ -90,12 +97,16 @@ export function summary(db: Db, businessId: string): ReferralSummary {
     creditsAvailable: open.reduce((sum, c) => sum + (Number(c.months) || 0), 0),
     creditsApplied: credits.filter((c) => c.applied_at).reduce((sum, c) => sum + (Number(c.months) || 0), 0),
     monthsEarned: credits.reduce((sum, c) => sum + (Number(c.months) || 0), 0),
+    pendingApproval: credits.filter((c) => !c.applied_at && c.status === 'pending').reduce((sum, c) => sum + (Number(c.months) || 0), 0),
   };
 }
 
 /** Turns one credit into an extra month on the subscription or trial. */
 export function applyCredit(db: Db, businessId: string): { monthsAdded: number } {
-  const credit = db.get('SELECT * FROM reward_credits WHERE business_id = ? AND applied_at IS NULL ORDER BY created_at LIMIT 1', [businessId]);
+  const credit = db.get(
+    "SELECT * FROM reward_credits WHERE business_id = ? AND applied_at IS NULL AND status = 'approved' ORDER BY created_at LIMIT 1",
+    [businessId],
+  );
   if (!credit) return { monthsAdded: 0 };
   const sub = db.get('SELECT * FROM subscriptions WHERE business_id = ?', [businessId]);
   const now = nowIso();

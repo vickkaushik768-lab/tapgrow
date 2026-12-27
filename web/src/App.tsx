@@ -26,6 +26,7 @@ import AdminOrders from './pages/admin/AdminOrders';
 import AdminUsers from './pages/admin/AdminUsers';
 import AdminTickets from './pages/admin/AdminTickets';
 import AdminFeedback from './pages/admin/AdminFeedback';
+import AdminReferrals from './pages/admin/AdminReferrals';
 import AdminAudit from './pages/admin/AdminAudit';
 import AdminSettings from './pages/admin/AdminSettings';
 
@@ -78,6 +79,7 @@ export default function App() {
           <Route path="users" element={<AdminUsers />} />
           <Route path="tickets" element={<AdminTickets />} />
           <Route path="feedback" element={<AdminFeedback />} />
+          <Route path="referrals" element={<AdminReferrals />} />
           <Route path="audit" element={<AdminAudit />} />
           <Route path="settings" element={<AdminSettings />} />
         </Route>

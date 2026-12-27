@@ -576,10 +576,17 @@ describe('referral programme', () => {
     expect(verify.status).toBe(200);
 
     mine = await h.agent.get(`/api/businesses/${aId}/referrals`);
-    expect(mine.body.creditsAvailable).toBe(1);
     expect(mine.body.invited[0].status).toBe('rewarded');
+    // The credit exists but is not spendable until an admin approves it.
+    expect(mine.body.pendingApproval).toBe(1);
+    expect(mine.body.creditsAvailable).toBe(0);
 
     await h.agent.post(`/api/businesses/${aId}/billing/trial`).send({});
+    const adminApprove = request.agent(h.app);
+    await adminApprove.post('/api/auth/login').send(ADMIN);
+    const pendingRewards = await adminApprove.get('/api/admin/referrals');
+    const credit = pendingRewards.body.rewards.find((c: any) => c.businessName === 'Referrer Cafe');
+    expect((await adminApprove.post(`/api/admin/rewards/${credit.id}/approve`).send({})).status).toBe(200);
     const applied = await h.agent.post(`/api/businesses/${aId}/referrals/apply-credit`).send({});
     expect(applied.status).toBe(200);
     expect(applied.body.monthsAdded).toBe(1);
@@ -639,5 +646,65 @@ describe('dashboard analytics from recorded events', () => {
     const scan = h.db.get('SELECT visitor_hash FROM scan_events WHERE business_id = ? LIMIT 1', [id]);
     expect(String(scan!.visitor_hash)).toMatch(/^[a-f0-9]{20}$/);
     expect(h.db.all('PRAGMA table_info(scan_events)').map((c: any) => c.name)).not.toContain('ip');
+  });
+});
+
+describe('admin referral controls', () => {
+  it('holds a reward until an admin approves it, and can flag a fraudulent referral', async () => {
+    await registerUser(h.agent, 'adminref-a@example.com');
+    const a = await createBusiness(h.agent, 'Admin Ref Referrer');
+    const aId = a.business.id as string;
+    const summary = await h.agent.get(`/api/businesses/${aId}/referrals`);
+    const code = summary.body.code as string;
+
+    const other = request.agent(h.app);
+    await registerUser(other as any, 'adminref-b@example.com');
+    const b = await other.post('/api/businesses').send({
+      name: 'Admin Ref Referred', category: 'cafe', instagramUrl: 'https://instagram.com/ar', referralCode: code,
+    });
+    const bId = b.body.business.id as string;
+    await other.post(`/api/businesses/${bId}/billing/trial`).send({});
+    const intent = await other.post(`/api/businesses/${bId}/billing/intent`).send({});
+    const pay = await other.post(`/api/businesses/${bId}/billing/payments`).send({ upiReference: '412345678903', intentId: intent.body.intent.id });
+
+    const admin = request.agent(h.app);
+    await admin.post('/api/auth/login').send(ADMIN);
+    await admin.post(`/api/admin/payments/${pay.body.payment.id}/verify`).send({});
+
+    await h.agent.post(`/api/businesses/${aId}/billing/trial`).send({});
+    let mine = await h.agent.get(`/api/businesses/${aId}/referrals`);
+    expect(mine.body.pendingApproval).toBe(1);
+    expect(mine.body.creditsAvailable).toBe(0);
+    const blocked = await h.agent.post(`/api/businesses/${aId}/referrals/apply-credit`).send({});
+    expect(blocked.status).toBe(400);
+
+    const list = await admin.get('/api/admin/referrals');
+    expect(list.status).toBe(200);
+    const reward = list.body.rewards.find((c: any) => c.businessName === 'Admin Ref Referrer');
+    expect(reward.status).toBe('pending');
+    const approved = await admin.post(`/api/admin/rewards/${reward.id}/approve`).send({});
+    expect(approved.status).toBe(200);
+
+    mine = await h.agent.get(`/api/businesses/${aId}/referrals`);
+    expect(mine.body.creditsAvailable).toBe(1);
+    const applied = await h.agent.post(`/api/businesses/${aId}/referrals/apply-credit`).send({});
+    expect(applied.status).toBe(200);
+
+    const referral = list.body.referrals.find((r: any) => r.referrerName === 'Admin Ref Referrer');
+    const flagged = await admin.post(`/api/admin/referrals/${referral.id}/flag`).send({ reason: 'Same owner as the referrer' });
+    expect(flagged.status).toBe(200);
+    const after = await admin.get('/api/admin/referrals');
+    expect(after.body.referrals.find((r: any) => r.id === referral.id).flaggedReason).toBe('Same owner as the referrer');
+
+    const off = await admin.patch(`/api/admin/businesses/${aId}/referrals`).send({ enabled: false });
+    expect(off.status).toBe(200);
+    const third = request.agent(h.app);
+    await registerUser(third as any, 'adminref-c@example.com');
+    await third.post('/api/businesses').send({ name: 'Admin Ref Third', category: 'cafe', instagramUrl: 'https://instagram.com/ar3', referralCode: code });
+    const finalList = await admin.get('/api/admin/referrals');
+    expect(finalList.body.referrals.filter((r: any) => r.referrerName === 'Admin Ref Referrer')).toHaveLength(1);
+
+    const denied = await h.agent.get('/api/admin/referrals');
+    expect(denied.status).toBe(403);
   });
 });

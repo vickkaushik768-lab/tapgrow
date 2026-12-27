@@ -325,6 +325,7 @@ export function AdminLayout() {
     { to: '/admin/users', label: 'Users', icon: 'users' },
     { to: '/admin/tickets', label: 'Support', icon: 'help' },
     { to: '/admin/feedback', label: 'Feedback', icon: 'page' },
+    { to: '/admin/referrals', label: 'Referrals', icon: 'users' },
     { to: '/admin/audit', label: 'Audit Logs', icon: 'audit' },
     { to: '/admin/settings', label: 'Settings', icon: 'settings' },
   ];

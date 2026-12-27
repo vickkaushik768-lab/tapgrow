@@ -64,3 +64,11 @@ One autonomous run: environment inspection, schema, API, services, UI, tests, do
 - The Render service now carries SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_STORAGE_BUCKET=business-logos, STORAGE_BACKEND=supabase and STORAGE_EPHEMERAL=false. Keys live only in the Render environment; nothing is in the repo or the client bundle.
 - Verified on the deployed site: /api/uploads/config reports backend "supabase", ephemeral false, supabaseConfigured true; a logo and a cover image uploaded from a phone-sized browser session are stored as Supabase object URLs, both return 200, and both still return 200 after the service was restarted.
 - Known limitation, and it matters: the SQLite database file still lives on Render's free disk, which is wiped on every restart. After a restart the demo seed comes back but accounts and businesses created before it are gone. Images survive in Supabase; the rows pointing at them do not. Moving the database to Supabase Postgres is the next step.
+
+## Section 6: admin controls for referrals
+
+- Admin Referrals page with two lists: rewards waiting for approval, and referrals with verify and flag actions, plus a per-business on/off switch.
+- A reward credit is now created as pending and can only be applied after an admin approves it. Approving, rejecting, verifying and flagging are all written to the audit log with the acting admin.
+- Fraud guard: a referral is ignored when the code belongs to the same owner (same account email) or when the referrer has the programme switched off.
+- Migration 0008 adds referrals_enabled on businesses, verified_at and flagged_reason on referrals, and status, approved_at and approved_by on reward_credits.
+- Business complaints are covered by the existing admin Feedback page (private feedback from public pages) and the Support tickets page; both were already in place.

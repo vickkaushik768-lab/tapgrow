@@ -369,6 +369,91 @@ export function adminRouter(db: Db): Router {
     res.json({ ok: true, status });
   }));
 
+  router.get('/referrals', asyncHandler((_req, res) => {
+    const referrals = db.all(
+      `SELECT r.*, rb.name AS referrer_name, db2.name AS referred_name, rb.referrals_enabled AS referrer_enabled
+         FROM referrals r
+         LEFT JOIN businesses rb ON rb.id = r.referrer_business_id
+         LEFT JOIN businesses db2 ON db2.id = r.referred_business_id
+        ORDER BY r.created_at DESC LIMIT 200`,
+    );
+    const rewards = db.all(
+      `SELECT c.*, b.name AS business_name FROM reward_credits c LEFT JOIN businesses b ON b.id = c.business_id
+        ORDER BY c.created_at DESC LIMIT 200`,
+    );
+    res.json({
+      referrals: referrals.map((r) => ({
+        id: r.id, code: r.code, referrerId: r.referrer_business_id, referrerName: r.referrer_name,
+        referrerEnabled: Number(r.referrer_enabled) === 1,
+        referredName: r.referred_name, referredEmail: r.referred_email, status: r.status,
+        createdAt: r.created_at, verifiedAt: r.verified_at, flaggedReason: r.flagged_reason,
+      })),
+      rewards: rewards.map((c) => ({
+        id: c.id, businessName: c.business_name, months: c.months, reason: c.reason, status: c.status,
+        appliedAt: c.applied_at, approvedAt: c.approved_at, createdAt: c.created_at,
+      })),
+    });
+  }));
+
+  router.post('/referrals/:referralId/verify', asyncHandler((req, res) => {
+    const row = db.get('SELECT * FROM referrals WHERE id = ?', [req.params.referralId]);
+    if (!row) throw notFound('Referral not found.');
+    db.run("UPDATE referrals SET status = 'verified', verified_at = ?, flagged_reason = NULL WHERE id = ?", [nowIso(), row.id]);
+    audit(db, {
+      actorId: req.user!.id, actorEmail: req.user!.email, action: 'referral.verified', entityType: 'referral',
+      entityId: row.id as string, businessId: row.referrer_business_id as string, metadata: { code: row.code },
+    });
+    res.json({ ok: true, status: 'verified' });
+  }));
+
+  router.post('/referrals/:referralId/flag', asyncHandler((req, res) => {
+    const { reason } = z.object({ reason: z.string().trim().min(3).max(200) }).parse(req.body);
+    const row = db.get('SELECT * FROM referrals WHERE id = ?', [req.params.referralId]);
+    if (!row) throw notFound('Referral not found.');
+    db.run("UPDATE referrals SET status = 'flagged', flagged_reason = ? WHERE id = ?", [reason, row.id]);
+    audit(db, {
+      actorId: req.user!.id, actorEmail: req.user!.email, action: 'referral.flagged', entityType: 'referral',
+      entityId: row.id as string, businessId: row.referrer_business_id as string, metadata: { reason },
+    });
+    res.json({ ok: true, status: 'flagged' });
+  }));
+
+  router.post('/rewards/:creditId/approve', asyncHandler((req, res) => {
+    const row = db.get('SELECT * FROM reward_credits WHERE id = ?', [req.params.creditId]);
+    if (!row) throw notFound('Reward not found.');
+    if (row.applied_at) throw conflict('That credit has already been applied.');
+    db.run("UPDATE reward_credits SET status = 'approved', approved_at = ?, approved_by = ? WHERE id = ?", [nowIso(), req.user!.id, row.id]);
+    audit(db, {
+      actorId: req.user!.id, actorEmail: req.user!.email, action: 'reward.approved', entityType: 'reward_credit',
+      entityId: row.id as string, businessId: row.business_id as string, metadata: { months: row.months },
+    });
+    res.json({ ok: true, status: 'approved' });
+  }));
+
+  router.post('/rewards/:creditId/reject', asyncHandler((req, res) => {
+    const row = db.get('SELECT * FROM reward_credits WHERE id = ?', [req.params.creditId]);
+    if (!row) throw notFound('Reward not found.');
+    if (row.applied_at) throw conflict('That credit has already been applied.');
+    db.run("UPDATE reward_credits SET status = 'rejected', approved_by = ? WHERE id = ?", [req.user!.id, row.id]);
+    audit(db, {
+      actorId: req.user!.id, actorEmail: req.user!.email, action: 'reward.rejected', entityType: 'reward_credit',
+      entityId: row.id as string, businessId: row.business_id as string, metadata: {},
+    });
+    res.json({ ok: true, status: 'rejected' });
+  }));
+
+  router.patch('/businesses/:businessId/referrals', asyncHandler((req, res) => {
+    const { enabled } = z.object({ enabled: z.boolean() }).parse(req.body);
+    const row = db.get('SELECT id FROM businesses WHERE id = ?', [req.params.businessId]);
+    if (!row) throw notFound('Business not found.');
+    db.run('UPDATE businesses SET referrals_enabled = ?, updated_at = ? WHERE id = ?', [enabled ? 1 : 0, nowIso(), row.id]);
+    audit(db, {
+      actorId: req.user!.id, actorEmail: req.user!.email, action: 'referral.settings_changed', entityType: 'business',
+      entityId: row.id as string, businessId: row.id as string, metadata: { enabled },
+    });
+    res.json({ ok: true, enabled });
+  }));
+
   router.get('/tickets', asyncHandler((_req, res) => {
     const rows = db.all(
       `SELECT t.*, p.email AS owner_email, b.name AS business_name FROM support_tickets t
