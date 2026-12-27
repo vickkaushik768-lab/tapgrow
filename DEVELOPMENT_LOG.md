@@ -40,3 +40,12 @@
 ### Time spent
 
 One autonomous run: environment inspection, schema, API, services, UI, tests, docs. No deployment, no purchase, no account created in the owner's name.
+
+## Section 2-3 build: premium landing page, private feedback, Google-review compliance
+
+- Landing page rebuilt: cover image, logo, category, address with a Maps link (explicit link wins, otherwise derived from the address), quick actions for review / WhatsApp / call, other links, collapsible opening hours with an open-or-closed badge in IST, share button, and a private feedback form.
+- Opening hours are edited per weekday in the business form (24-hour times, closed toggle) and validated server-side.
+- Private feedback: `POST /api/public/feedback` (rate limited), owner list, status change and replies, plus an admin list. Feedback never touches the Google review flow: the review button is a plain outbound link, stars are never preselected, and nothing asks for a review first.
+- Storage sits behind an interface: `services/storage/{provider,local,supabase}.ts`. The local disk provider is what runs today; the Supabase adapter is written but has never been executed (no project or keys). `GET /api/uploads/config` and the public page payload report which backend is live, and the dashboard shows the ephemeral-disk warning when `STORAGE_EPHEMERAL` is set.
+- New migration `db/migrations/sqlite/0005_profile_and_feedback.sql`: cover image, opening hours and Maps URL on businesses; `feedback` and `feedback_replies` tables.
+- Dashboard gains a Feedback page; the admin gains a Feedback page with status changes.

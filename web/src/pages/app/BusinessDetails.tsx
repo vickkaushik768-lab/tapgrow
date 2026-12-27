@@ -18,6 +18,10 @@ export default function BusinessDetails() {
     address: b.address || '', phone: b.phone || '', websiteUrl: b.websiteUrl || '', instagramUrl: b.instagramUrl || '',
     facebookUrl: b.facebookUrl || '', youtubeUrl: b.youtubeUrl || '', whatsappNumber: b.whatsappNumber || '',
     googleReviewUrl: b.googleReviewUrl || '', menuUrl: b.menuUrl || '',
+    coverImageUrl: b.coverImageUrl || '', mapsUrl: b.mapsUrl || '',
+    openingHours: b.openingHours && b.openingHours.length
+      ? b.openingHours
+      : [0, 1, 2, 3, 4, 5, 6].map((day) => ({ day, open: '09:00', close: '21:00', closed: false })),
   };
 
   async function save(values: BusinessFormValues) {

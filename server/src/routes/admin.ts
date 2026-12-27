@@ -348,6 +348,27 @@ export function adminRouter(db: Db): Router {
     });
   }));
 
+  router.get('/feedback', asyncHandler((_req, res) => {
+    const rows = db.all(
+      `SELECT f.*, b.name AS business_name FROM feedback f LEFT JOIN businesses b ON b.id = f.business_id
+        ORDER BY f.created_at DESC LIMIT 200`,
+    );
+    res.json({
+      feedback: rows.map((f) => ({
+        id: f.id, businessName: f.business_name, name: f.name, phone: f.phone, rating: f.rating,
+        message: f.message, status: f.status, createdAt: f.created_at,
+      })),
+    });
+  }));
+
+  router.patch('/feedback/:feedbackId', asyncHandler((req, res) => {
+    const { status } = z.object({ status: z.enum(['new', 'read', 'resolved']) }).parse(req.body);
+    const row = db.get('SELECT id FROM feedback WHERE id = ?', [req.params.feedbackId]);
+    if (!row) throw notFound('Feedback not found.');
+    db.run('UPDATE feedback SET status = ? WHERE id = ?', [status, req.params.feedbackId]);
+    res.json({ ok: true, status });
+  }));
+
   router.get('/tickets', asyncHandler((_req, res) => {
     const rows = db.all(
       `SELECT t.*, p.email AS owner_email, b.name AS business_name FROM support_tickets t

@@ -70,6 +70,13 @@ export function syncDestinations(db: Db, businessId: string) {
   });
 }
 
+/** Google Maps link for an address, when the owner has not supplied one. */
+export function mapsLink(address: string | null | undefined, mapsUrl?: string | null): string | null {
+  if (mapsUrl) return mapsUrl;
+  if (!address) return null;
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`;
+}
+
 export function createBusiness(
   db: Db,
   input: { ownerId: string; name: string; category: string } & Record<string, unknown>,
@@ -120,6 +127,7 @@ export function updateBusiness(db: Db, businessId: string, patch: Record<string,
   const allowed = [
     'name', 'category', 'description', 'logo_url', 'address', 'phone', 'website_url', 'instagram_url',
     'facebook_url', 'youtube_url', 'whatsapp_number', 'google_review_url', 'menu_url',
+    'cover_image_url', 'opening_hours', 'maps_url',
   ];
   const sets: string[] = [];
   const params: unknown[] = [];

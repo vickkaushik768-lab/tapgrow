@@ -36,3 +36,12 @@
 - [ ] Resend API key and a verified sending domain
 - [ ] Legal review of privacy, terms and refund pages
 - [ ] GST / invoice details (GSTIN, registered address) if receipts must be tax invoices
+
+## In progress
+
+- Section 4: referral and reward programme, kept fully separate from reviews.
+- Sections 5-8: dashboard analytics additions, admin additions, DB and security pass, testing and docs.
+
+## Done
+
+- Sections 1-3: brief build, live deploy, logo picker root cause fix, premium landing page, opening hours and Maps link, private feedback with owner and admin views, storage interface with local and Supabase adapters.

@@ -90,6 +90,19 @@ export const CATEGORY_LABELS: Record<Category, string> = {
   other: 'Other local business',
 };
 
+export const openingHoursSchema = z
+  .array(
+    z.object({
+      day: z.number().int().min(0).max(6),
+      closed: z.boolean().optional().default(false),
+      open: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use 24-hour times like 09:30.'),
+      close: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use 24-hour times like 21:00.'),
+    }),
+  )
+  .max(7)
+  .optional()
+  .nullable();
+
 export const businessInputSchema = z.object({
   name: z.string().trim().min(2, 'Enter the business name.').max(120),
   category: z.enum(CATEGORIES),
@@ -104,6 +117,9 @@ export const businessInputSchema = z.object({
   whatsappNumber: z.string().trim().max(20).optional().nullable(),
   googleReviewUrl: googleReviewUrl.optional().nullable(),
   menuUrl: externalUrl.optional().nullable(),
+  coverImageUrl: z.string().trim().max(500_000).optional().nullable(),
+  mapsUrl: externalUrl.optional().nullable(),
+  openingHours: openingHoursSchema,
 });
 
 export const destinationKinds = [

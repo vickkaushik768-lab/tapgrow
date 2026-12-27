@@ -27,7 +27,7 @@ test('public site renders and the demo page works', async ({ page, request }, te
 
   await page.getByRole('link', { name: 'See Live Demo' }).first().click();
   await expect(page.getByRole('heading', { name: 'Royal Cafe' })).toBeVisible();
-  await expect(page.getByText('Leave a Google review')).toBeVisible();
+  await expect(page.getByText('Review us').first()).toBeVisible();
   await page.waitForTimeout(800);
   await page.screenshot({ path: path.join(SHOTS, `demo-page-${testInfo.project.name}.png`), fullPage: true });
 
@@ -108,6 +108,42 @@ test('the public page shows only this business, and a scan is counted', async ({
 
   const qr = await request.get(`/api/public/b/${slug}`);
   expect(qr.status()).toBe(200);
+});
+
+test('private feedback from the public page reaches the dashboard, not Google', async ({ page }, testInfo) => {
+  const login = async () => {
+    await page.goto('/login');
+    await page.getByLabel('Email').fill(OWNER.email);
+    await page.getByLabel('Password').fill(OWNER.password);
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await expect(page).toHaveURL(/\/app$/);
+  };
+  await login();
+  const mine = await page.request.get('/api/businesses');
+  const list = (await mine.json()).businesses as { name: string; slug: string }[];
+  const slug = list.find((b) => b.name === BUSINESS)!.slug;
+
+  await page.goto(`/b/${slug}`);
+  await page.getByRole('button', { name: 'Send private feedback to the owner' }).click();
+  await page.getByLabel('Your name').fill('Ravi');
+  await page.getByLabel('5 star').click();
+  await page.getByLabel('Your feedback').fill('Great coffee, but the music was too loud after 8pm.');
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: path.join(SHOTS, `feedback-form-${testInfo.project.name}.png`), fullPage: false });
+  await page.getByRole('button', { name: 'Send privately' }).click();
+  await expect(page.getByText(/Thank you/i)).toBeVisible();
+
+  await login();
+  await page.goto('/app/feedback');
+  await expect(page.getByRole('heading', { name: /What customers told you privately/i })).toBeVisible();
+  await expect(page.getByText('Great coffee, but the music was too loud after 8pm.')).toBeVisible();
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: path.join(SHOTS, `feedback-dashboard-${testInfo.project.name}.png`), fullPage: true });
+
+  const reviewLink = await page.request.get(`/api/public/b/${slug}`);
+  const body = await reviewLink.json();
+  const review = body.destinations.find((d: any) => d.kind === 'google_review');
+  expect(review.url).toMatch(/g\.page|google\.com/);
 });
 
 test('UPI payment: business submits a reference, admin verifies, receipt states the UPI ID', async ({ page, browser }, testInfo) => {

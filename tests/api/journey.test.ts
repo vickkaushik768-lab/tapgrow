@@ -434,3 +434,102 @@ describe('uploads', () => {
     expect(served.status).toBe(200);
   });
 });
+
+describe('public landing page, opening hours and private feedback', () => {
+  it('publishes cover, maps link and opening hours on the public page', async () => {
+    await registerUser(h.agent, 'hours@example.com');
+    const created = await createBusiness(h.agent, 'Hours Cafe');
+    const id = created.business.id as string;
+    await h.agent.post(`/api/businesses/${id}/billing/trial`).send({});
+    const hours = [0, 1, 2, 3, 4, 5, 6].map((day) => ({ day, open: '10:00', close: '22:00', closed: day === 0 }));
+    const patched = await h.agent
+      .patch(`/api/businesses/${id}`)
+      .send({ address: '12 Boring Road, Patna, Bihar 800001', openingHours: hours });
+    expect(patched.status).toBe(200);
+    await h.agent.post(`/api/businesses/${id}/publish`).send({ published: true });
+
+    const page = await h.agent.get(`/api/public/b/${created.page.slug}`);
+    expect(page.status).toBe(200);
+    expect(page.body.openingHours).toHaveLength(7);
+    expect(page.body.openingHours[0].closed).toBe(true);
+    expect(page.body.mapsUrl).toContain('google.com/maps/search');
+    expect(decodeURIComponent(page.body.mapsUrl)).toContain('Boring Road, Patna');
+    expect(page.body.feedbackEnabled).toBe(true);
+
+    await h.agent.patch(`/api/businesses/${id}`).send({ mapsUrl: 'https://maps.app.goo.gl/abc123' });
+    const again = await h.agent.get(`/api/public/b/${created.page.slug}`);
+    expect(again.body.mapsUrl).toBe('https://maps.app.goo.gl/abc123');
+  });
+
+  it('rejects malformed opening hours', async () => {
+    await registerUser(h.agent, 'badhours@example.com');
+    const created = await createBusiness(h.agent, 'Bad Hours');
+    await h.agent.post(`/api/businesses/${created.business.id}/billing/trial`).send({});
+    const bad = await h.agent
+      .patch(`/api/businesses/${created.business.id}`)
+      .send({ openingHours: [{ day: 9, open: '25:00', close: '9am' }] });
+    expect(bad.status).toBe(400);
+  });
+
+  it('takes private feedback from the public page and keeps it private to that business', async () => {
+    await registerUser(h.agent, 'fb-owner@example.com');
+    const created = await createBusiness(h.agent, 'Feedback Cafe');
+    const id = created.business.id as string;
+    await h.agent.post(`/api/businesses/${id}/billing/trial`).send({});
+    await h.agent.post(`/api/businesses/${id}/publish`).send({ published: true });
+
+    const posted = await request(h.app).post('/api/public/feedback').send({
+      slug: created.page.slug,
+      name: 'A customer',
+      phone: '919876500999',
+      rating: 4,
+      message: 'The filter coffee was great but the wait was long.',
+    });
+    expect(posted.status).toBe(201);
+
+    const list = await h.agent.get(`/api/businesses/${id}/feedback`);
+    expect(list.status).toBe(200);
+    expect(list.body.feedback).toHaveLength(1);
+    expect(list.body.feedback[0].status).toBe('new');
+    const feedbackId = list.body.feedback[0].id as string;
+
+    const resolved = await h.agent.patch(`/api/businesses/${id}/feedback/${feedbackId}`).send({ status: 'resolved' });
+    expect(resolved.status).toBe(200);
+    const reply = await h.agent.post(`/api/businesses/${id}/feedback/${feedbackId}/replies`).send({ body: 'Sorry about the wait.' });
+    expect(reply.status).toBe(201);
+    const after = await h.agent.get(`/api/businesses/${id}/feedback`);
+    expect(after.body.feedback[0].status).toBe('resolved');
+    expect(after.body.feedback[0].replies).toHaveLength(1);
+
+    const other = request.agent(h.app);
+    await registerUser(other as any, 'fb-other@example.com');
+    const foreignList = await other.get(`/api/businesses/${id}/feedback`);
+    expect([403, 404]).toContain(foreignList.status);
+    const foreignPatch = await other.patch(`/api/businesses/${id}/feedback/${feedbackId}`).send({ status: 'read' });
+    expect([403, 404]).toContain(foreignPatch.status);
+
+    const tooShort = await request(h.app).post('/api/public/feedback').send({ slug: created.page.slug, message: 'ok' });
+    expect(tooShort.status).toBe(400);
+  });
+
+  it('shows feedback to the administrator only', async () => {
+    await registerUser(h.agent, 'fb-admin@example.com');
+    const created = await createBusiness(h.agent, 'Admin Feedback Cafe');
+    await h.agent.post(`/api/businesses/${created.business.id}/billing/trial`).send({});
+    await h.agent.post(`/api/businesses/${created.business.id}/publish`).send({ published: true });
+    await request(h.app).post('/api/public/feedback').send({ slug: created.page.slug, message: 'Please clean the tables.' });
+
+    const denied = await h.agent.get('/api/admin/feedback');
+    expect(denied.status).toBe(403);
+
+    const admin = request.agent(h.app);
+    const login = await admin.post('/api/auth/login').send({ email: ADMIN.email, password: ADMIN.password });
+    expect(login.status).toBe(200);
+    const all = await admin.get('/api/admin/feedback');
+    expect(all.status).toBe(200);
+    const row = all.body.feedback.find((f: any) => f.businessName === 'Admin Feedback Cafe');
+    expect(row).toBeTruthy();
+    const patched = await admin.patch(`/api/admin/feedback/${row.id}`).send({ status: 'read' });
+    expect(patched.status).toBe(200);
+  });
+});

@@ -17,14 +17,21 @@ export interface BusinessFormValues {
   whatsappNumber: string;
   googleReviewUrl: string;
   menuUrl: string;
+  coverImageUrl: string;
+  mapsUrl: string;
+  openingHours: { day: number; open: string; close: string; closed: boolean }[];
 }
 
 export const emptyBusiness: BusinessFormValues = {
   name: '', category: 'cafe', description: '', logoUrl: '', address: '', phone: '',
   websiteUrl: '', instagramUrl: '', facebookUrl: '', youtubeUrl: '', whatsappNumber: '', googleReviewUrl: '', menuUrl: '',
+  coverImageUrl: '', mapsUrl: '',
+  openingHours: [0, 1, 2, 3, 4, 5, 6].map((day) => ({ day, open: '09:00', close: '21:00', closed: false })),
 };
 
-const fields: { key: keyof BusinessFormValues; label: string; placeholder: string; hint?: string; required?: boolean }[] = [
+type StringKey = { [K in keyof BusinessFormValues]: BusinessFormValues[K] extends string ? K : never }[keyof BusinessFormValues];
+
+const fields: { key: StringKey; label: string; placeholder: string; hint?: string; required?: boolean }[] = [
   { key: 'googleReviewUrl', label: 'Google review link', placeholder: 'https://g.page/r/your-business/review', hint: 'From your Google Business Profile. The button opens the real review flow.' },
   { key: 'instagramUrl', label: 'Instagram profile', placeholder: 'https://instagram.com/yourbusiness' },
   { key: 'whatsappNumber', label: 'WhatsApp number', placeholder: '919876543210', hint: 'Country code, digits only.' },
@@ -54,10 +61,12 @@ export function BusinessForm({
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [preview, setPreview] = useState<string | null>(null);
+  const [coverPreview, setCoverPreview] = useState<string | null>(null);
   const [failedFile, setFailedFile] = useState<File | null>(null);
   const [storage, setStorage] = useState<{ backend: string; ephemeral: boolean; note: string } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const logoInputId = useId();
+  const coverInputId = useId();
   const toast = useToast();
 
   useEffect(() => {
@@ -67,7 +76,7 @@ export function BusinessForm({
       .catch(() => setStorage(null));
   }, []);
 
-  const set = (key: keyof BusinessFormValues) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
+  const set = (key: StringKey) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
     setValues((v) => ({ ...v, [key]: e.target.value }));
 
   const ACCEPTED = ['image/png', 'image/jpeg', 'image/webp'];
@@ -101,7 +110,7 @@ export function BusinessForm({
     });
   }
 
-  async function handleFile(file: File) {
+  async function handleFile(file: File, target: 'logo' | 'cover' = 'logo') {
     const problem = validate(file);
     if (problem) {
       setError(problem);
@@ -110,7 +119,8 @@ export function BusinessForm({
     }
     setError(null);
     setFailedFile(null);
-    setPreview(URL.createObjectURL(file));
+    if (target === 'cover') setCoverPreview(URL.createObjectURL(file));
+    else setPreview(URL.createObjectURL(file));
     setUploading(true);
     setProgress(1);
     try {
@@ -121,10 +131,16 @@ export function BusinessForm({
         reader.readAsDataURL(file);
       });
       const res = await uploadWithProgress(dataUrl, setProgress);
-      setValues((v) => ({ ...v, logoUrl: res.url }));
-      setPreview(null);
-      await onLogoUploaded?.(res.url);
-      toast.push('Logo uploaded.', 'success');
+      if (target === 'cover') {
+        setValues((v) => ({ ...v, coverImageUrl: res.url }));
+        setCoverPreview(null);
+        toast.push('Cover image uploaded. Save to publish it.', 'success');
+      } else {
+        setValues((v) => ({ ...v, logoUrl: res.url }));
+        setPreview(null);
+        await onLogoUploaded?.(res.url);
+        toast.push('Logo uploaded.', 'success');
+      }
     } catch (err) {
       setFailedFile(file);
       setError(err instanceof ApiError ? err.message : 'Could not upload that logo. Try again.');
@@ -148,7 +164,8 @@ export function BusinessForm({
     try {
       const cleaned: BusinessFormValues = { ...values };
       (Object.keys(cleaned) as (keyof BusinessFormValues)[]).forEach((k) => {
-        if (typeof cleaned[k] === 'string') cleaned[k] = (cleaned[k] as string).trim();
+        const value = cleaned[k];
+        if (typeof value === 'string') (cleaned as unknown as Record<string, unknown>)[k] = value.trim();
       });
       await onSubmit(cleaned);
     } catch (err) {
@@ -251,6 +268,84 @@ export function BusinessForm({
               <Input value={values[f.key]} onChange={set(f.key)} placeholder={f.placeholder} />
             </Field>
           ))}
+        </div>
+      </div>
+
+      <div>
+        <p className="label">Cover image</p>
+        <div className="flex items-center gap-4">
+          {coverPreview || values.coverImageUrl ? (
+            <img src={coverPreview || values.coverImageUrl} alt="Cover preview" className="h-16 w-28 rounded-xl border border-hairline object-cover" />
+          ) : (
+            <div className="flex h-16 w-28 items-center justify-center rounded-xl border border-dashed border-hairline text-xs text-muted">No cover</div>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <label
+              htmlFor={coverInputId}
+              className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-ink/15 bg-white px-3.5 py-2 text-[0.82rem] font-medium text-ink shadow-soft transition hover:border-ink/35 hover:bg-sand/60 ${uploading ? 'pointer-events-none opacity-60' : ''}`}
+            >
+              {values.coverImageUrl || coverPreview ? 'Replace cover' : 'Upload cover'}
+            </label>
+            {values.coverImageUrl || coverPreview ? (
+              <Button type="button" variant="ghost" size="sm" onClick={() => { setValues((v) => ({ ...v, coverImageUrl: '' })); setCoverPreview(null); }}>
+                Remove
+              </Button>
+            ) : null}
+            <input
+              id={coverInputId}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              className="sr-only"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) void handleFile(file, 'cover');
+                e.target.value = '';
+              }}
+            />
+          </div>
+        </div>
+        <p className="mt-1.5 text-xs text-muted">Wide image for the top of your public page. PNG, JPG or WebP, up to 512 KB.</p>
+      </div>
+
+      <Field label="Google Maps link" hint="Optional. Leave blank and we build a Maps link from your address.">
+        <Input value={values.mapsUrl} onChange={set('mapsUrl')} placeholder="https://maps.app.goo.gl/..." />
+      </Field>
+
+      <div className="rounded-xl border border-hairline bg-sand/40 p-4">
+        <p className="text-sm font-medium">Opening hours</p>
+        <p className="mt-1 text-xs text-muted">Shown on your public page, with an open or closed badge in IST.</p>
+        <div className="mt-3 space-y-2">
+          {['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((label, day) => {
+            const row = values.openingHours.find((h) => h.day === day) ?? { day, open: '09:00', close: '21:00', closed: false };
+            const update = (patch: Partial<typeof row>) =>
+              setValues((v) => ({ ...v, openingHours: v.openingHours.map((h) => (h.day === day ? { ...h, ...patch } : h)) }));
+            return (
+              <div key={label} className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="w-24 text-muted">{label}</span>
+                <input
+                  type="time"
+                  aria-label={`${label} opening time`}
+                  className="rounded-lg border border-hairline px-2 py-1"
+                  value={row.open}
+                  disabled={row.closed}
+                  onChange={(e) => update({ open: e.target.value })}
+                />
+                <span className="text-muted">to</span>
+                <input
+                  type="time"
+                  aria-label={`${label} closing time`}
+                  className="rounded-lg border border-hairline px-2 py-1"
+                  value={row.close}
+                  disabled={row.closed}
+                  onChange={(e) => update({ close: e.target.value })}
+                />
+                <label className="ml-auto flex items-center gap-1.5 text-xs text-muted">
+                  <input type="checkbox" checked={row.closed} onChange={(e) => update({ closed: e.target.checked })} className="h-3.5 w-3.5" />
+                  Closed
+                </label>
+              </div>
+            );
+          })}
         </div>
       </div>
 

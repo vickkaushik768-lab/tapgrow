@@ -59,6 +59,8 @@ export function businessRouter(db: Db): Router {
         websiteUrl: business.website_url, instagramUrl: business.instagram_url, facebookUrl: business.facebook_url,
         youtubeUrl: business.youtube_url, whatsappNumber: business.whatsapp_number,
         googleReviewUrl: business.google_review_url, menuUrl: business.menu_url, status: business.status,
+        coverImageUrl: business.cover_image_url, mapsUrl: business.maps_url,
+        openingHours: business.opening_hours ? JSON.parse(business.opening_hours as string) : null,
         published: Number(business.published) === 1, isDemo: Number(business.is_demo) === 1,
         createdAt: business.created_at, updatedAt: business.updated_at,
       },
@@ -114,8 +116,14 @@ export function businessRouter(db: Db): Router {
       name: 'name', category: 'category', description: 'description', logoUrl: 'logo_url', address: 'address',
       phone: 'phone', websiteUrl: 'website_url', instagramUrl: 'instagram_url', facebookUrl: 'facebook_url',
       youtubeUrl: 'youtube_url', whatsappNumber: 'whatsapp_number', googleReviewUrl: 'google_review_url', menuUrl: 'menu_url',
+      coverImageUrl: 'cover_image_url', mapsUrl: 'maps_url',
     };
-    for (const [k, v] of Object.entries(input)) if (map[k]) mapped[map[k]] = v;
+    for (const [k, v] of Object.entries(input)) {
+      if (map[k]) mapped[map[k]] = v;
+    }
+    if (input.openingHours !== undefined) {
+      mapped.opening_hours = input.openingHours ? JSON.stringify(input.openingHours) : null;
+    }
     updateBusiness(db, req.params.businessId, mapped);
     audit(db, {
       actorId: req.user!.id, actorEmail: req.user!.email, action: 'business.updated', entityType: 'business',
@@ -424,6 +432,34 @@ export function businessRouter(db: Db): Router {
       businessId: req.params.businessId, kind: 'card_order_created', title: 'A physical card order needs handling',
     });
     res.status(201).json({ order: db.get('SELECT * FROM card_orders WHERE id = ?', [id]) });
+  }));
+
+  router.get('/:businessId/feedback', requireBusiness(db), asyncHandler((req, res) => {
+    const rows = db.all('SELECT * FROM feedback WHERE business_id = ? ORDER BY created_at DESC LIMIT 200', [req.params.businessId]);
+    res.json({
+      feedback: rows.map((f) => ({
+        id: f.id, name: f.name, phone: f.phone, rating: f.rating, message: f.message, status: f.status, createdAt: f.created_at,
+        replies: db.all('SELECT body, created_at FROM feedback_replies WHERE feedback_id = ? ORDER BY created_at', [f.id]),
+      })),
+    });
+  }));
+
+  router.patch('/:businessId/feedback/:feedbackId', requireBusiness(db), asyncHandler((req, res) => {
+    const { status } = z.object({ status: z.enum(['new', 'read', 'resolved']) }).parse(req.body);
+    const row = db.get('SELECT id FROM feedback WHERE id = ? AND business_id = ?', [req.params.feedbackId, req.params.businessId]);
+    if (!row) throw notFound('Feedback not found for this business.');
+    db.run('UPDATE feedback SET status = ? WHERE id = ?', [status, req.params.feedbackId]);
+    res.json({ ok: true, status });
+  }));
+
+  router.post('/:businessId/feedback/:feedbackId/replies', requireBusiness(db), asyncHandler((req, res) => {
+    const { body } = z.object({ body: z.string().trim().min(1).max(1000) }).parse(req.body);
+    const row = db.get('SELECT id FROM feedback WHERE id = ? AND business_id = ?', [req.params.feedbackId, req.params.businessId]);
+    if (!row) throw notFound('Feedback not found for this business.');
+    db.run('INSERT INTO feedback_replies (id, feedback_id, profile_id, body, created_at) VALUES (?,?,?,?,?)', [
+      uuid(), req.params.feedbackId, req.user!.id, body, nowIso(),
+    ]);
+    res.status(201).json({ ok: true });
   }));
 
   router.get('/:businessId/tickets', requireBusiness(db), asyncHandler((req, res) => {

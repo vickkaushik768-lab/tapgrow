@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../../lib/api';
-import { Button, Spinner } from '../../components/ui';
+import { Button, Field, Input, Spinner, Textarea, useToast } from '../../components/ui';
 
+interface Hours { day: number; open: string; close: string; closed?: boolean }
 interface Landing {
   business: {
     id: string; name: string; slug: string; category: string; categoryLabel: string;
@@ -10,7 +11,10 @@ interface Landing {
   };
   page: { headline?: string | null; subheadline?: string | null } | null;
   destinations: { id: string; kind: string; label: string; url: string }[];
-  sampleAnalytics?: { note: string; scans14d: number };
+  coverImageUrl?: string | null;
+  mapsUrl?: string | null;
+  openingHours?: Hours[] | null;
+  feedbackEnabled?: boolean;
 }
 
 const KIND_ICON: Record<string, React.ReactNode> = {
@@ -25,20 +29,49 @@ const KIND_ICON: Record<string, React.ReactNode> = {
   directions: <><path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11z" /><circle cx="12" cy="10" r="2.6" /></>,
 };
 
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+function nowInIndia() {
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date());
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
+  return { dayIndex: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(get('weekday')), minutes: Number(get('hour')) * 60 + Number(get('minute')) };
+}
+
+function openState(hours: Hours[] | null | undefined): { open: boolean | null; label: string } {
+  if (!hours || hours.length === 0) return { open: null, label: '' };
+  const { dayIndex, minutes } = nowInIndia();
+  const today = hours.find((h) => h.day === dayIndex);
+  if (!today) return { open: null, label: '' };
+  if (today.closed) return { open: false, label: 'Closed today' };
+  const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  const open = toMin(today.open);
+  const close = toMin(today.close);
+  const isOpen = close > open ? minutes >= open && minutes < close : minutes >= open || minutes < close;
+  return { open: isOpen, label: isOpen ? `Open now · until ${today.close}` : `Closed · opens ${today.open}` };
+}
+
 export default function BusinessPage({ demo = false }: { demo?: boolean }) {
   const { slug } = useParams();
   const [params] = useSearchParams();
   const scanId = params.get('s');
   const [data, setData] = useState<Landing | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [showHours, setShowHours] = useState(false);
+  const [showFeedback, setShowFeedback] = useState(false);
+  const [feedback, setFeedback] = useState({ name: '', phone: '', rating: 0, message: '' });
+  const [feedbackBusy, setFeedbackBusy] = useState(false);
+  const [feedbackDone, setFeedbackDone] = useState(false);
+  const [feedbackError, setFeedbackError] = useState<string | null>(null);
+  const toast = useToast();
 
   useEffect(() => {
-    const path = demo ? '/api/public/demo' : `/api/public/b/${slug}`;
     api
-      .get<Landing>(path)
+      .get<Landing>(demo ? '/api/public/demo' : `/api/public/b/${slug}`)
       .then(setData)
       .catch((err) => setError(err instanceof ApiError ? err.message : 'This page is not available.'));
   }, [demo, slug]);
+
+  const state = useMemo(() => openState(data?.openingHours), [data?.openingHours]);
 
   async function open(destination: { id: string; kind: string; url: string }) {
     try {
@@ -47,6 +80,41 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {
       /* a failed count must never block the customer */
     }
     window.open(destination.url, '_blank', 'noopener,noreferrer');
+  }
+
+  async function share() {
+    const url = window.location.origin + `/b/${data?.business.slug}`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: data?.business.name, text: `${data?.business.name} on TapGrow`, url });
+        return;
+      }
+      await navigator.clipboard.writeText(url);
+      toast.push('Link copied.', 'success');
+    } catch {
+      toast.push('Could not share on this browser.', 'error');
+    }
+  }
+
+  async function submitFeedback(e: React.FormEvent) {
+    e.preventDefault();
+    setFeedbackBusy(true);
+    setFeedbackError(null);
+    try {
+      await api.post('/api/public/feedback', {
+        slug: data?.business.slug,
+        name: feedback.name || null,
+        phone: feedback.phone || null,
+        rating: feedback.rating || null,
+        message: feedback.message,
+      });
+      setFeedbackDone(true);
+      setFeedback({ name: '', phone: '', rating: 0, message: '' });
+    } catch (err) {
+      setFeedbackError(err instanceof ApiError ? err.message : 'Could not send that. Try again.');
+    } finally {
+      setFeedbackBusy(false);
+    }
   }
 
   if (error) {
@@ -66,32 +134,79 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {
   }
 
   const initials = data.business.name.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+  const quick = data.destinations.filter((d) => ['google_review', 'whatsapp', 'phone'].includes(d.kind));
+  const rest = data.destinations.filter((d) => !['google_review', 'whatsapp', 'phone'].includes(d.kind));
 
   return (
     <div className="min-h-screen bg-cream">
       {data.business.isDemo ? (
         <div className="bg-champagne/15 px-4 py-2.5 text-center text-xs text-[#6d5423]">
-          Sample TapGrow page · sample data ·{' '}
-          <Link to="/register" className="font-medium underline">create yours</Link>
+          Sample TapGrow page · sample data · <Link to="/register" className="font-medium underline">create yours</Link>
         </div>
       ) : null}
-      <div className="mx-auto w-full max-w-[520px] pb-14">
-        <div className="bg-ink px-6 pb-10 pt-12 text-center">
-          {data.business.logoUrl ? (
-            <img src={data.business.logoUrl} alt={`${data.business.name} logo`} className="mx-auto h-20 w-20 rounded-2xl border border-champagne/25 object-cover" />
+
+      <div className="mx-auto w-full max-w-[560px] pb-16">
+        <div className="relative">
+          {data.coverImageUrl ? (
+            <img src={data.coverImageUrl} alt="" className="h-44 w-full object-cover" />
           ) : (
-            <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-2xl border border-champagne/30 bg-charcoal font-display text-2xl text-champagne">{initials}</div>
+            <div className="h-32 w-full bg-ink" />
           )}
-          <h1 className="mt-5 font-display text-[2rem] leading-tight text-cream">{data.business.name}</h1>
-          <p className="mt-1.5 text-[0.62rem] uppercase tracking-brand text-champagne/80">{data.business.categoryLabel}</p>
-          {data.business.description ? (
-            <p className="mx-auto mt-4 max-w-sm text-sm leading-relaxed text-cream/55">{data.business.description}</p>
-          ) : null}
-          {data.business.address ? <p className="mt-4 text-xs text-cream/40">{data.business.address}</p> : null}
+          <div className="absolute inset-0 bg-gradient-to-b from-ink/20 via-ink/40 to-ink" />
+          <div className="absolute inset-x-0 bottom-0 px-5 pb-4 text-center">
+            {data.business.logoUrl ? (
+              <img src={data.business.logoUrl} alt={`${data.business.name} logo`} className="mx-auto h-20 w-20 rounded-2xl border border-champagne/30 bg-ink object-cover shadow-lift" />
+            ) : (
+              <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-2xl border border-champagne/30 bg-charcoal font-display text-2xl text-champagne">{initials}</div>
+            )}
+          </div>
         </div>
 
-        <div className="space-y-2.5 px-4 pt-6">
-          {data.destinations.map((d) => (
+        <div className="px-5 text-center">
+          <h1 className="mt-4 font-display text-[2rem] leading-tight">{data.business.name}</h1>
+          <p className="mt-1 text-[0.62rem] uppercase tracking-brand text-muted">{data.business.categoryLabel}</p>
+          {state.open !== null ? (
+            <p className={`mt-2 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[0.7rem] ${state.open ? 'border-success/25 bg-success/10 text-success' : 'border-hairline bg-white text-muted'}`}>
+              <span className={`h-1.5 w-1.5 rounded-full ${state.open ? 'bg-success' : 'bg-muted'}`} />
+              {state.label}
+            </p>
+          ) : null}
+          {data.business.description ? (
+            <p className="mx-auto mt-4 max-w-sm text-sm leading-relaxed text-ink/70">{data.business.description}</p>
+          ) : null}
+          {data.business.address ? (
+            <div className="mt-3 text-xs text-muted">
+              <p>{data.business.address}</p>
+              {data.mapsUrl ? (
+                <a href={data.mapsUrl} target="_blank" rel="noreferrer" className="mt-1 inline-block underline decoration-hairline underline-offset-4">
+                  Open in Google Maps
+                </a>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+
+        {quick.length > 0 ? (
+          <div className="mt-6 grid grid-cols-3 gap-2 px-5">
+            {quick.map((d) => (
+              <button
+                key={d.id}
+                onClick={() => open(d)}
+                className="flex flex-col items-center gap-2 rounded-2xl border border-hairline bg-white px-2 py-3 text-[0.72rem] font-medium shadow-soft transition hover:-translate-y-0.5 hover:border-champagne/60 hover:shadow-lift"
+              >
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-ink text-champagne">
+                  <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+                    {KIND_ICON[d.kind]}
+                  </svg>
+                </span>
+                {d.kind === 'google_review' ? 'Review us' : d.kind === 'whatsapp' ? 'WhatsApp' : 'Call now'}
+              </button>
+            ))}
+          </div>
+        ) : null}
+
+        <div className="mt-3 space-y-2.5 px-5">
+          {rest.map((d) => (
             <button
               key={d.id}
               onClick={() => open(d)}
@@ -106,10 +221,83 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {
               <span className="text-muted">›</span>
             </button>
           ))}
-          {data.destinations.length === 0 ? (
-            <p className="rounded-2xl border border-dashed border-hairline px-5 py-8 text-center text-sm text-muted">This business has not added any links yet.</p>
+        </div>
+
+        {data.openingHours && data.openingHours.length > 0 ? (
+          <div className="mt-4 px-5">
+            <button onClick={() => setShowHours((v) => !v)} className="flex w-full items-center justify-between rounded-2xl border border-hairline bg-white px-5 py-3.5 text-sm shadow-soft">
+              <span className="font-medium">Opening hours</span>
+              <span className="text-muted">{showHours ? '−' : '+'}</span>
+            </button>
+            {showHours ? (
+              <div className="mt-2 animate-fade rounded-2xl border border-hairline bg-white px-5 py-3 text-sm">
+                {DAYS.map((label, i) => {
+                  const h = data.openingHours!.find((x) => x.day === i);
+                  return (
+                    <div key={label} className="flex items-center justify-between border-b border-hairline/60 py-1.5 last:border-0">
+                      <span className="text-muted">{label}</span>
+                      <span>{!h || h.closed ? 'Closed' : `${h.open} – ${h.close}`}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
+        <div className="mt-4 space-y-2.5 px-5">
+          <button onClick={share} className="flex w-full items-center justify-center gap-2 rounded-2xl border border-ink/15 bg-white px-5 py-3 text-sm font-medium shadow-soft transition hover:bg-sand/60">
+            Share this business
+          </button>
+          {data.feedbackEnabled ? (
+            <button onClick={() => setShowFeedback((v) => !v)} className="w-full rounded-2xl border border-hairline bg-white px-5 py-3 text-sm text-muted shadow-soft transition hover:text-ink">
+              Send private feedback to the owner
+            </button>
           ) : null}
         </div>
+
+        {showFeedback ? (
+          <div className="mt-3 animate-rise px-5">
+            <div className="rounded-2xl border border-hairline bg-white p-5 shadow-soft">
+              {feedbackDone ? (
+                <div className="text-center">
+                  <p className="font-display text-xl">Thank you.</p>
+                  <p className="mt-1 text-sm text-muted">Your message goes privately to the business. It is not published and it does not affect their Google reviews.</p>
+                </div>
+              ) : (
+                <form onSubmit={submitFeedback} className="space-y-3">
+                  <p className="text-sm font-medium">Private feedback</p>
+                  <p className="text-xs text-muted">This goes only to the business owner. It is not a Google review and is never published.</p>
+                  {feedbackError ? <p className="text-xs text-danger">{feedbackError}</p> : null}
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Field label="Your name"><Input value={feedback.name} onChange={(e) => setFeedback({ ...feedback, name: e.target.value })} /></Field>
+                    <Field label="Phone (optional)"><Input value={feedback.phone} onChange={(e) => setFeedback({ ...feedback, phone: e.target.value })} /></Field>
+                  </div>
+                  <div>
+                    <p className="label">How was it?</p>
+                    <div className="flex gap-1.5">
+                      {[1, 2, 3, 4, 5].map((n) => (
+                        <button
+                          key={n}
+                          type="button"
+                          aria-label={`${n} star`}
+                          onClick={() => setFeedback({ ...feedback, rating: n === feedback.rating ? 0 : n })}
+                          className={`h-9 w-9 rounded-lg border text-sm ${feedback.rating >= n ? 'border-champagne bg-champagne/20 text-[#8a6d2f]' : 'border-hairline text-muted'}`}
+                        >
+                          ★
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <Field label="Message" required>
+                    <Textarea aria-label="Your feedback" value={feedback.message} onChange={(e) => setFeedback({ ...feedback, message: e.target.value })} required placeholder="What could be better?" />
+                  </Field>
+                  <Button type="submit" loading={feedbackBusy} className="w-full">Send privately</Button>
+                </form>
+              )}
+            </div>
+          </div>
+        ) : null}
 
         <div className="mt-10 text-center">
           <p className="text-[0.65rem] uppercase tracking-[0.18em] text-muted">Powered by</p>

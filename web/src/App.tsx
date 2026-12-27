@@ -17,12 +17,14 @@ import SubscriptionPage from './pages/app/Subscription';
 import PhysicalCard from './pages/app/PhysicalCard';
 import SettingsPage from './pages/app/Settings';
 import HelpPage from './pages/app/Help';
+import FeedbackPage from './pages/app/Feedback';
 import AdminOverview from './pages/admin/AdminOverview';
 import AdminBusinesses from './pages/admin/AdminBusinesses';
 import AdminPayments from './pages/admin/AdminPayments';
 import AdminOrders from './pages/admin/AdminOrders';
 import AdminUsers from './pages/admin/AdminUsers';
 import AdminTickets from './pages/admin/AdminTickets';
+import AdminFeedback from './pages/admin/AdminFeedback';
 import AdminAudit from './pages/admin/AdminAudit';
 import AdminSettings from './pages/admin/AdminSettings';
 
@@ -60,6 +62,7 @@ export default function App() {
           <Route path="card" element={<PhysicalCard />} />
           <Route path="settings" element={<SettingsPage />} />
           <Route path="help" element={<HelpPage />} />
+          <Route path="feedback" element={<FeedbackPage />} />
         </Route>
         <Route path="/app/onboarding" element={<Onboarding />} />
       </Route>
@@ -72,6 +75,7 @@ export default function App() {
           <Route path="orders" element={<AdminOrders />} />
           <Route path="users" element={<AdminUsers />} />
           <Route path="tickets" element={<AdminTickets />} />
+          <Route path="feedback" element={<AdminFeedback />} />
           <Route path="audit" element={<AdminAudit />} />
           <Route path="settings" element={<AdminSettings />} />
         </Route>

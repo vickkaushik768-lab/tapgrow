@@ -211,6 +211,7 @@ export function DashboardLayout() {
     { to: '/app/page', label: 'My Digital Page', icon: 'page' },
     { to: '/app/details', label: 'Business Details', icon: 'details' },
     { to: '/app/analytics', label: 'Analytics', icon: 'analytics' },
+    { to: '/app/feedback', label: 'Feedback', icon: 'help' },
     { to: '/app/subscription', label: 'Subscription', icon: 'subscription' },
     { to: '/app/card', label: 'Physical Card', icon: 'card' },
     { to: '/app/settings', label: 'Settings', icon: 'settings' },
@@ -322,6 +323,7 @@ export function AdminLayout() {
     { to: '/admin/orders', label: 'Card Orders', icon: 'orders' },
     { to: '/admin/users', label: 'Users', icon: 'users' },
     { to: '/admin/tickets', label: 'Support', icon: 'help' },
+    { to: '/admin/feedback', label: 'Feedback', icon: 'page' },
     { to: '/admin/audit', label: 'Audit Logs', icon: 'audit' },
     { to: '/admin/settings', label: 'Settings', icon: 'settings' },
   ];

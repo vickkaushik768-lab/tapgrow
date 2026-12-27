@@ -8,6 +8,7 @@ import { deviceCategory, osFamily } from '../services/analytics';
 import { getPlan } from '../services/subscription';
 import { publicWriteRateLimit } from '../lib/ratelimit';
 import { CATEGORY_LABELS, type Category } from '../lib/validate';
+import { mapsLink } from '../services/business';
 import { env } from '../env';
 import { qrPng, qrUrl } from '../services/qr';
 import { storageStatus } from '../services/storage';
@@ -34,6 +35,10 @@ function landingPayload(db: Db, businessId: string, isDemo: boolean) {
     },
     page: page ? { headline: page.headline, subheadline: page.subheadline, theme: page.theme } : null,
     destinations: destinations.map((d) => ({ id: d.id, kind: d.kind, label: d.label, url: d.url })),
+    coverImageUrl: business.cover_image_url ?? null,
+    mapsUrl: mapsLink(business.address as string, business.maps_url as string),
+    openingHours: business.opening_hours ? JSON.parse(business.opening_hours as string) : null,
+    feedbackEnabled: true,
     published: page ? Number(page.published) === 1 : false,
   };
 }
@@ -148,6 +153,25 @@ export function publicRouter(db: Db): Router {
       ],
     );
     res.status(202).json({ ok: true, recorded: true });
+  }));
+
+  /** Private feedback from a customer. Never published, never linked to the Google review flow. */
+  router.post('/feedback', publicWriteRateLimit, asyncHandler((req, res) => {
+    const input = z
+      .object({
+        slug: z.string().trim().min(1).max(80),
+        name: z.string().trim().max(80).optional().nullable(),
+        phone: z.string().trim().max(20).optional().nullable(),
+        rating: z.number().int().min(1).max(5).optional().nullable(),
+        message: z.string().trim().min(3).max(2000),
+      })
+      .parse(req.body);
+    const page = db.get('SELECT business_id FROM landing_pages WHERE slug = ?', [input.slug]);
+    if (!page) throw notFound('That page does not exist.');
+    db.run('INSERT INTO feedback (id, business_id, name, phone, rating, message, status, created_at) VALUES (?,?,?,?,?,?,?,?)', [
+      uuid(), page.business_id, input.name ?? null, input.phone ?? null, input.rating ?? null, input.message, 'new', nowIso(),
+    ]);
+    res.status(201).json({ ok: true, message: 'Thank you. The business sees this privately.' });
   }));
 
   return router;

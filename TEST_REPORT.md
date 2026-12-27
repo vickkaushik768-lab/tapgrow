@@ -64,3 +64,11 @@ Screenshots for each step are in `screenshots/` (26 files, desktop and mobile) a
 - Email delivery through Resend
 - Load, concurrency and rate limiting under real traffic
 - Payment amounts above/below the plan price (the verifier refuses a mismatch, but only that code path is covered)
+
+## Update: landing page and private feedback
+
+- `npx tsc --noEmit`: clean.
+- `npm run build`: clean (web bundle plus server bundle).
+- `npx vitest run`: 36 passed (14 unit, 22 API). New API tests cover the public payload (cover, Maps link derivation, opening hours), malformed opening hours rejected, feedback submit, owner list, status change, reply, cross-business isolation, and admin-only access.
+- `npm run test:e2e`: 12 passed (6 scenarios on desktop and mobile). New scenario submits private feedback on the public page and confirms it appears on the dashboard Feedback page, and that the review destination is still a plain outbound Google link.
+- Not tested: any Supabase storage call (adapter never executed, no credentials), and a real UPI payment against a bank app.
