@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Alert, Button, Card, CardHeader, Field, Input, Skeleton, useToast } from '../../components/ui';
+import { Alert, BuildLine, Button, Card, CardHeader, Field, Input, Skeleton, useToast } from '../../components/ui';
 import { useBusiness } from '../../components/Layout';
 import { useApiData, useAuth } from '../../lib/auth';
 import { api, ApiError, relativeTime } from '../../lib/api';
@@ -105,6 +105,12 @@ export default function SettingsPage() {
             )}
           </div>
         )}
+      </Card>
+
+      <Card className="p-6">
+        <h3 className="font-display text-xl">App version</h3>
+        <p className="mt-2 text-sm text-muted">Quote this when you report a problem, so the build is never in doubt.</p>
+        <BuildLine className="mt-2" />
       </Card>
 
       <Card className="p-6">

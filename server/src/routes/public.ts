@@ -85,6 +85,8 @@ export function publicRouter(db: Db): Router {
       plan: { name: plan.name, amountPaise: plan.amount_paise, intervalMonths: plan.interval_months, trialDays: plan.trial_days },
       demoSlug: demo?.slug ?? null,
       supportEmail: (support?.value as string) || 'support@tapgrow.in',
+      // Render sets RENDER_GIT_COMMIT on every deploy: the web build is identified by it.
+      build: (process.env.RENDER_GIT_COMMIT || '').slice(0, 7) || null,
       upiConfigured: Boolean(env.upiVpa),
       storage: storageStatus(),
     });

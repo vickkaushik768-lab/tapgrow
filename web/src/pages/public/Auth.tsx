@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Alert, Button, Field, Input, PasswordInput } from '../../components/ui';
+import { Alert, BuildLine, Button, Field, Input, PasswordInput } from '../../components/ui';
 import { useAuth } from '../../lib/auth';
 import { api, ApiError } from '../../lib/api';
 
@@ -23,6 +23,8 @@ function AuthShell({ title, subtitle, children, footer }: { title: string; subti
           <p className="mt-2 text-sm text-muted">{subtitle}</p>
           <div className="mt-8 space-y-4">{children}</div>
           {footer ? <div className="mt-6 text-sm text-muted">{footer}</div> : null}
+          {/* Which build is this? The one line that answers it without a support round trip. */}
+          <BuildLine className="mt-8" />
         </div>
       </div>
     </div>

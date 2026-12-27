@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { api } from './api';
+import { api, ApiError } from './api';
 
 export interface User {
   id: string;
@@ -27,14 +27,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   const refresh = useCallback(async () => {
-    try {
-      const res = await api.get<{ user: User | null }>('/api/auth/me');
-      setUser(res.user);
-    } catch {
-      setUser(null);
-    } finally {
-      setLoading(false);
+    // A free host answers 502 for up to a minute while a sleeping instance boots. That is not
+    // "signed out". Only a 401 (or a 200 with no user) means the session is gone; anything else
+    // is the server not being ready yet, so wait through the boot window rather than dropping
+    // the user on the sign-in screen and making them sign in again for nothing.
+    const waits = [1500, 3000, 5000, 8000, 12000, 15000];
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        const res = await api.get<{ user: User | null }>('/api/auth/me');
+        setUser(res.user);
+        break;
+      } catch (err) {
+        const status = err instanceof ApiError ? err.status : 0;
+        if (status === 401 || status === 403) {
+          setUser(null);
+          break;
+        }
+        if (attempt >= waits.length) {
+          setUser(null);
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, waits[attempt]));
+      }
     }
+    setLoading(false);
   }, []);
 
   useEffect(() => {

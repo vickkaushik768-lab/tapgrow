@@ -177,3 +177,14 @@ run here before the file was created.
   email_outbox row with the provider's error, so a failure is visible instead of silent.
 - Until a Resend key is present, a password reset cannot reach the user by email: an admin reset is
   the only route. Do not build a reset that silently does nothing.
+
+## Build identity, and not signing the user out on a cold start (27 Dec)
+
+- The login, register and reset pages and Settings now print the build: "Android app 1.0.1 (2) ·
+  web 190371d". The native half comes from Capacitor's App plugin, the web half from
+  RENDER_GIT_COMMIT, which Render sets on every deploy. "Which build are you on" is now a
+  question the app answers itself.
+- `/api/auth/me` failing is no longer treated as "signed out". Only a 401 means the session is
+  gone. A 502 or a network failure is the free instance waking up, and the app now waits through
+  the boot window (about 45 seconds of retries) instead of showing the sign-in screen. Before
+  this, a cold start logged the user out of the interface even though the cookie was fine.

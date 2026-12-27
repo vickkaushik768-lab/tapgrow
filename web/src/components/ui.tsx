@@ -127,6 +127,46 @@ export function PasswordInput({ className = '', ...rest }: React.InputHTMLAttrib
   );
 }
 
+/**
+ * Which build is this? Inside the Android app it reads the native version through Capacitor,
+ * which is the number a support conversation actually needs. In a browser it shows the deployed
+ * web commit instead.
+ */
+export function BuildLine({ className = '' }: { className?: string }) {
+  const [native, setNative] = React.useState<string | null>(null);
+  const [web, setWeb] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const { Capacitor } = await import('@capacitor/core');
+        if (Capacitor.isNativePlatform()) {
+          const { App } = await import('@capacitor/app');
+          const info = await App.getInfo();
+          if (alive) setNative(`${info.version} (${info.build})`);
+        }
+      } catch {
+        /* a browser, or the plugin is absent: the web commit is enough */
+      }
+      try {
+        const res = await fetch('/api/public/site');
+        if (res.ok) {
+          const body = await res.json();
+          if (alive && body && body.build) setWeb(String(body.build));
+        }
+      } catch {
+        /* offline: show nothing rather than something wrong */
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const parts = [native ? `Android app ${native}` : null, web ? `web ${web}` : null].filter(Boolean) as string[];
+  if (!parts.length) return null;
+  return <p className={`text-xs text-muted/70 ${className}`}>{parts.join(' · ')}</p>;
+}
+
 export function Textarea({ className = '', ...rest }: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
   return <textarea className={`input min-h-[104px] resize-y ${className}`} {...rest} />;
 }
