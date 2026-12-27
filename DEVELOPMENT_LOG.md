@@ -87,3 +87,8 @@ One autonomous run: environment inspection, schema, API, services, UI, tests, do
 - Proven on the deployed site: an account and business created on the live service survived a restart, with the dashboard and public page both loading afterwards, and the boot log recording the restored snapshot.
 - Honest limitation: an abrupt crash can lose up to the last fifteen seconds of writes.
 - Planned next step, and the real fix: rewrite the data layer to async so the app can run on Supabase Postgres with the RLS policies applied. The Postgres adapter is currently a stub that throws.
+
+## Android packaging (merged from the android-capacitor branch, ae9921a)
+
+- The Android wrapper lives in android/ and touches no runtime code; the live service was re-verified after the merge (health, QR redirect, public page, sign-in).
+- The release keystore is not in the repo. It is stored in the private Supabase bucket tapgrow-private at android/tapgrow-release.keystore, and the store and key passwords are in the user's vault under "TapGrow APK signing keystore - store password (key alias tapgrow)" and "... - key password (key alias tapgrow)". Build steps: docs/ANDROID_SIGNING.md.
