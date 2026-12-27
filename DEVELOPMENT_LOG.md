@@ -72,3 +72,18 @@ One autonomous run: environment inspection, schema, API, services, UI, tests, do
 - Fraud guard: a referral is ignored when the code belongs to the same owner (same account email) or when the referrer has the programme switched off.
 - Migration 0008 adds referrals_enabled on businesses, verified_at and flagged_reason on referrals, and status, approved_at and approved_by on reward_credits.
 - Business complaints are covered by the existing admin Feedback page (private feedback from public pages) and the Support tickets page; both were already in place.
+
+## Section 7: security pass
+
+- Ownership is enforced server-side: every business-scoped route goes through requireBusiness, and the admin surface through requireAdmin. A new test hits ten read endpoints and five write endpoints of another owner's business and asserts 403 or 404 on every one.
+- Uploads are checked by magic bytes, not the declared type: PNG, JPEG and WebP only, SVG rejected, and a server-side size cap (MAX_LOGO_BYTES, 512 KB) with a test that a 600 KB file is refused.
+- Referral and reward arithmetic is server-side only: a client cannot set monthsEarned, creditsAvailable or referralMonths through the business update (the fields are not in the accepted schema), and a credit an admin has not approved cannot be applied. Both are tested.
+- The client bundle contains no secret: the built assets were searched for service_role, SUPABASE_SERVICE_ROLE_KEY, sb_secret, the Supabase URL, the project ref and JWT prefixes, with no matches. The service-role key is read only on the server, for storage and the database snapshot.
+- Row Level Security: policies exist in db/migrations/postgres/0009_rls.sql, but they are NOT applied and protect nothing today. The live service runs SQLite, and even on Postgres the app would connect as the owner, which bypasses RLS. The honest status is server-side ownership checks only; RLS becomes real only after the async data layer rewrite puts the app on Postgres as a non-owner role.
+
+## Durable SQLite (the stopgap that replaced the Postgres cutover)
+
+- The live database file is snapshotted to the Supabase bucket every 15 seconds (DB_SYNC_SECONDS) and on shutdown, and restored at boot only when the stored copy is newer than the file on disk. Uploads go to a temporary key, then a fresh versioned key, and the meta pointer moves last, so a half-written database can never be the one a boot downloads. If the stored copy is missing or unreadable, boot logs it and starts from the seed.
+- Proven on the deployed site: an account and business created on the live service survived a restart, with the dashboard and public page both loading afterwards, and the boot log recording the restored snapshot.
+- Honest limitation: an abrupt crash can lose up to the last fifteen seconds of writes.
+- Planned next step, and the real fix: rewrite the data layer to async so the app can run on Supabase Postgres with the RLS policies applied. The Postgres adapter is currently a stub that throws.

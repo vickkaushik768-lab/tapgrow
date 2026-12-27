@@ -84,3 +84,13 @@ Screenshots for each step are in `screenshots/` (26 files, desktop and mobile) a
 - `npx vitest run`: 39 passed (14 unit, 25 API). The new test covers a pending reward that cannot be applied, admin approval, then a successful apply; flagging a referral with a reason; switching the programme off for a business so a later signup with the same code is not recorded; and an owner being refused the admin endpoint.
 - `npx tsc --noEmit` and `npm run build`: clean.
 - Not yet deployed: this section is committed but the live site still runs the section 5 build.
+
+## Final sweep: sections 7 and 8
+
+- `npx tsc --noEmit`: clean.
+- `npm run build`: clean (web bundle plus server bundle).
+- `npx vitest run`: 42 passed (14 unit, 28 API). New in this pass: ten read endpoints and five write endpoints of another owner's business all refused; a 600 KB upload rejected with the size message; a client trying to set its own referral months or spend an unapproved credit refused.
+- `npm run test:e2e`: 14 passed (7 scenarios on desktop and 7 on mobile), including signup, onboarding, publish, public page, private feedback, referrals page, the new analytics cards, the UPI payment with admin verification and receipt, and the admin guard.
+- Client bundle secret scan: no match for service_role, SUPABASE_SERVICE_ROLE_KEY, sb_secret, the Supabase URL, the project ref or a JWT prefix in the built assets.
+- Deployed and proven on the live site: durable SQLite (account and business survived a restart), Supabase image storage (logo and cover survive a restart), sections 4-6 features.
+- Not run, and stated as such: nothing exercises Postgres, because the Postgres adapter is a stub; RLS policies are written but not applied; no real UPI payment has been made against a bank app; email still goes to the email_outbox table because there is no Resend key.

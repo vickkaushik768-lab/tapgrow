@@ -708,3 +708,73 @@ describe('admin referral controls', () => {
     expect(denied.status).toBe(403);
   });
 });
+
+describe('section 7 security checks', () => {
+  it('refuses every business-scoped read and write to another owner', async () => {
+    await registerUser(h.agent, 'owner-a@example.com');
+    const mine = await createBusiness(h.agent, 'Isolation Cafe A');
+    const id = mine.business.id as string;
+    await h.agent.post(`/api/businesses/${id}/billing/trial`).send({});
+    const order = await h.agent.post(`/api/businesses/${id}/card-orders`).send({
+      recipientName: 'Vicky Kaushal', phone: '919876500123', line1: '12 Boring Road', city: 'Patna', state: 'Bihar', pincode: '800001',
+    });
+    expect([201, 400]).toContain(order.status);
+
+    const stranger = request.agent(h.app);
+    await registerUser(stranger as any, 'owner-b@example.com');
+
+    const reads = [
+      `/api/businesses/${id}`,
+      `/api/businesses/${id}/overview`,
+      `/api/businesses/${id}/analytics?range=7d`,
+      `/api/businesses/${id}/referrals`,
+      `/api/businesses/${id}/feedback`,
+      `/api/businesses/${id}/tickets`,
+      `/api/businesses/${id}/billing`,
+      `/api/businesses/${id}/card-orders`,
+      `/api/businesses/${id}/destinations`,
+      `/api/businesses/${id}/qr.png`,
+    ];
+    for (const path of reads) {
+      const res = await stranger.get(path);
+      expect([403, 404], `${path} leaked to another owner (${res.status})`).toContain(res.status);
+    }
+
+    const writes = [
+      stranger.patch(`/api/businesses/${id}`).send({ name: 'Hijacked' }),
+      stranger.post(`/api/businesses/${id}/publish`).send({ published: false }),
+      stranger.post(`/api/businesses/${id}/billing/trial`).send({}),
+      stranger.post(`/api/businesses/${id}/referrals/apply-credit`).send({}),
+      stranger.post(`/api/businesses/${id}/card-orders`).send({
+        recipientName: 'X', phone: '919876500000', line1: 'Y', city: 'Patna', state: 'Bihar', pincode: '800001',
+      }),
+    ];
+    for (const pending of writes) {
+      const res = await pending;
+      expect([403, 404], `a write to another owner's business was allowed (${res.status})`).toContain(res.status);
+    }
+  });
+
+  it('rejects an oversized upload and keeps the size limit server-side', async () => {
+    await registerUser(h.agent, 'big@example.com');
+    const big = Buffer.alloc(600 * 1024, 1);
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(big, 0);
+    const res = await h.agent.post('/api/uploads/logo').send({ dataUrl: `data:image/png;base64,${big.toString('base64')}` });
+    expect(res.status).toBe(400);
+    expect(String(res.body.error?.message || '')).toMatch(/larger than/i);
+  });
+
+  it('never lets a client set its own reward or referral credit', async () => {
+    await registerUser(h.agent, 'maths@example.com');
+    const created = await createBusiness(h.agent, 'Maths Cafe');
+    const id = created.business.id as string;
+    await h.agent.post(`/api/businesses/${id}/billing/trial`).send({});
+    const patched = await h.agent.patch(`/api/businesses/${id}`).send({ monthsEarned: 12, creditsAvailable: 12, referralMonths: 12 });
+    expect(patched.status).toBe(200);
+    const summary = await h.agent.get(`/api/businesses/${id}/referrals`);
+    expect(summary.body.monthsEarned).toBe(0);
+    expect(summary.body.creditsAvailable).toBe(0);
+    const applied = await h.agent.post(`/api/businesses/${id}/referrals/apply-credit`).send({});
+    expect(applied.status).toBe(400);
+  });
+});

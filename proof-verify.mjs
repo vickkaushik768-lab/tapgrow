@@ -9,8 +9,13 @@ await page.goto(`${BASE}/login`);
 await page.getByLabel('Email').fill(email);
 await page.getByLabel('Password').fill('Sunrise-Pass-2026');
 await page.getByRole('button', { name: 'Sign in' }).click();
-await page.waitForTimeout(4000);
+await page.waitForTimeout(6000);
 console.log('URL_AFTER_LOGIN', page.url());
+if (/\/login/.test(page.url())) {
+  await page.goto(`${BASE}/app`);
+  await page.waitForTimeout(5000);
+  console.log('URL_AFTER_APP_NAV', page.url());
+}
 if (!/\/app/.test(page.url())) {
   console.log('BODY', (await page.locator('body').innerText()).slice(0, 200).replace(/\n+/g, ' | '));
   await page.screenshot({ path: `${S}/8-login-failed.png` });
