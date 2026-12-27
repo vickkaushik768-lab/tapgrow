@@ -88,6 +88,52 @@ One autonomous run: environment inspection, schema, API, services, UI, tests, do
 - Honest limitation: an abrupt crash can lose up to the last fifteen seconds of writes.
 - Planned next step, and the real fix: rewrite the data layer to async so the app can run on Supabase Postgres with the RLS policies applied. The Postgres adapter is currently a stub that throws.
 
+## 27 December 2026 - Android packaging
+
+**Brief:** package the finished TapGrow web app as an installable Android APK with Capacitor.
+App name TapGrow, application ID com.tapgrow.app, icon and splash, back button and keyboard
+handling, working file picker, no secrets in the app. Razorpay stays out; UPI is the payment flow.
+
+### Decisions
+
+- **The app loads the live site** (`server.url` = https://tapgrow.onrender.com) rather than a
+  bundled copy of `web/dist`. TapGrow serves the SPA and `/api` from one origin with
+  `SameSite=Lax` cookies, an `Origin` check on state-changing requests and `connect-src 'self'`.
+  A bundled build would run at `https://localhost` and turn every API call cross-origin, so the
+  cookie would not be sent and the server would answer 403. Keeping the real origin means no
+  change to the server's security model, and web changes ship without a new APK.
+- **Capacitor 7.6.11**, not 8: Capacitor 8 requires Node 24 and this toolchain is Node 22.
+- **Release APK signed with a generated keystore** kept out of git, so the app is not debuggable.
+- Capacitor packages are devDependencies: the web app never imports them, so the server image
+  does not need them.
+
+### What was added
+
+`capacitor.config.ts`, `android/` (Capacitor 7 project), `docs/ANDROID.md`, npm scripts
+`android:sync`, `android:build`, `android:open`. Icons and splash screens generated from the
+brand palette (ink `#0B0B0C`, champagne `#C8A96A`) as adaptive icons for every density, and
+portrait and landscape splashes for every density.
+
+Native glue in `MainActivity.java`, four pieces: `window.open` popups handed to the system (the
+public page opens WhatsApp and Google review that way and a WebView would drop them), a
+`DownloadListener` using `DownloadManager` with the session cookie so QR PNG/SVG/PDF and invoice
+PDFs actually download, and a back callback that walks web history then leaves the app. Capacitor
+already routes other-host link clicks to the system.
+
+No application code changed. `web/` and `server/` are untouched, and `.dockerignore` now excludes
+`android/` and `assets/` so the Render image stays the same size.
+
+### Verified
+
+tsc clean, production build clean, 42 vitest tests pass, 14 Playwright scenarios pass (desktop
+and mobile), `./gradlew assembleDebug` and `assembleRelease` both succeed, and the APK was
+inspected with `aapt` and `apksigner`: com.tapgrow.app, 1.0.0, targetSdk 35, INTERNET only,
+signed, no service-role key, database password or payment secret inside.
+
+The e2e suite needs a local `.env` with `ADMIN_EMAIL`/`ADMIN_PASSWORD` (it signs in as the admin
+to verify a payment); without it the payment scenario fails, which is what happened on the first
+run here before the file was created.
+
 ## Android packaging (merged from the android-capacitor branch, ae9921a)
 
 - The Android wrapper lives in android/ and touches no runtime code; the live service was re-verified after the merge (health, QR redirect, public page, sign-in).
