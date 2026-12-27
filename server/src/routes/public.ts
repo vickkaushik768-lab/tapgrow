@@ -12,6 +12,8 @@ import { mapsLink } from '../services/business';
 import { env } from '../env';
 import { qrPng, qrUrl } from '../services/qr';
 import { storageStatus } from '../services/storage';
+import { visitorHash } from '../lib/privacy';
+import { recordReferralVisit } from '../services/referral';
 
 function landingPayload(db: Db, businessId: string, isDemo: boolean) {
   const business = db.get('SELECT * FROM businesses WHERE id = ?', [businessId])!;
@@ -59,10 +61,12 @@ export function qrResolveHandler(db: Db) {
     }
     const ua = String(req.headers['user-agent'] || '');
     const scanId = uuid();
+    const referredBy = typeof req.query.ref === 'string' ? req.query.ref.trim().toUpperCase().slice(0, 16) : null;
     db.run(
-      `INSERT INTO scan_events (id, business_id, qr_code_id, occurred_at, device_category, os_family, country_code, source)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'qr')`,
-      [scanId, business.id, qr.id, nowIso(), deviceCategory(ua), osFamily(ua), null],
+      `INSERT INTO scan_events (id, business_id, qr_code_id, occurred_at, device_category, os_family, country_code, source, visitor_hash, referred_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'qr', ?, ?)`,
+      [scanId, business.id, qr.id, nowIso(), deviceCategory(ua), osFamily(ua), null,
+        visitorHash(req.ip, ua), referredBy || null],
     );
     res.redirect(302, `/b/${page.slug}?s=${scanId}`);
   };
@@ -153,6 +157,13 @@ export function publicRouter(db: Db): Router {
       ],
     );
     res.status(202).json({ ok: true, recorded: true });
+  }));
+
+  /** A visit to a referral link. Counted once per visitor per day, with no personal data stored. */
+  router.post('/referral-visit', publicWriteRateLimit, asyncHandler((req, res) => {
+    const { code } = z.object({ code: z.string().trim().min(3).max(16) }).parse(req.body);
+    const recorded = recordReferralVisit(db, code, visitorHash(req.ip, String(req.headers['user-agent'] || '')));
+    res.status(202).json({ ok: true, recorded });
   }));
 
   /** Private feedback from a customer. Never published, never linked to the Google review flow. */

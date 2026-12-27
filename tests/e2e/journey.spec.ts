@@ -146,6 +146,28 @@ test('private feedback from the public page reaches the dashboard, not Google', 
   expect(review.url).toMatch(/g\.page|google\.com/);
 });
 
+test('the referrals page and the new analytics cards show real numbers', async ({ page }, testInfo) => {
+  await page.goto('/login');
+  await page.getByLabel('Email').fill(OWNER.email);
+  await page.getByLabel('Password').fill(OWNER.password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL(/\/app$/);
+
+  await page.goto('/app/referrals');
+  await expect(page.getByRole('heading', { name: /Bring a business, earn a month/i })).toBeVisible();
+  await expect(page.getByText(/^TG[A-Z0-9]{6}$/)).toBeVisible();
+  await expect(page.getByText('Nobody has used your code yet.')).toBeVisible();
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: path.join(SHOTS, `referrals-${testInfo.project.name}.png`), fullPage: true });
+
+  await page.goto('/app/analytics');
+  await expect(page.getByText('Unique visitors')).toBeVisible();
+  await expect(page.getByText('Google Review clicks')).toBeVisible();
+  await expect(page.getByText('Referral conversion')).toBeVisible();
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: path.join(SHOTS, `analytics-${testInfo.project.name}.png`), fullPage: true });
+});
+
 test('UPI payment: business submits a reference, admin verifies, receipt states the UPI ID', async ({ page, browser }, testInfo) => {
   // Business owner signs in and creates a payment intent.
   await page.goto('/login');

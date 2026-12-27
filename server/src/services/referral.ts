@@ -115,3 +115,51 @@ export function applyCredit(db: Db, businessId: string): { monthsAdded: number }
   db.run('UPDATE reward_credits SET applied_at = ? WHERE id = ?', [now, credit.id]);
   return { monthsAdded: months };
 }
+
+/** Records a visit to a referral link, once per visitor per day. Unknown codes are ignored. */
+export function recordReferralVisit(db: Db, rawCode: string, hash: string): boolean {
+  const code = rawCode.trim().toUpperCase();
+  const owner = db.get('SELECT business_id FROM referral_codes WHERE code = ?', [code]);
+  if (!owner) return false;
+  const dayStart = new Date();
+  dayStart.setUTCHours(0, 0, 0, 0);
+  const seen = db.get('SELECT id FROM referral_visits WHERE code = ? AND visitor_hash = ? AND occurred_at >= ?', [
+    code, hash, dayStart.toISOString(),
+  ]);
+  if (seen) return false;
+  db.run('INSERT INTO referral_visits (id, code, business_id, occurred_at, visitor_hash) VALUES (?,?,?,?,?)', [
+    uuid(), code, owner.business_id as string, nowIso(), hash,
+  ]);
+  return true;
+}
+
+export interface ReferralTraffic {
+  visits: number;
+  uniqueVisitors: number;
+  signups: number;
+  successful: number;
+  pendingRewards: number;
+  monthsEarned: number;
+  conversionRate: number | null;
+}
+
+/** Referral numbers for one business, every one counted from stored rows. */
+export function traffic(db: Db, businessId: string): ReferralTraffic {
+  const codeRow = db.get('SELECT code FROM referral_codes WHERE business_id = ?', [businessId]);
+  const code = codeRow?.code as string | undefined;
+  const visits = code ? Number(db.get('SELECT COUNT(*) AS c FROM referral_visits WHERE code = ?', [code])?.c ?? 0) : 0;
+  const uniqueVisitors = code
+    ? Number(db.get('SELECT COUNT(DISTINCT visitor_hash) AS c FROM referral_visits WHERE code = ?', [code])?.c ?? 0)
+    : 0;
+  const signups = Number(db.get('SELECT COUNT(*) AS c FROM referrals WHERE referrer_business_id = ?', [businessId])?.c ?? 0);
+  const successful = Number(
+    db.get("SELECT COUNT(*) AS c FROM referrals WHERE referrer_business_id = ? AND status = 'rewarded'", [businessId])?.c ?? 0,
+  );
+  const credits = db.all('SELECT months, applied_at FROM reward_credits WHERE business_id = ?', [businessId]);
+  const pendingRewards = credits.filter((c) => !c.applied_at).reduce((sum, c) => sum + (Number(c.months) || 0), 0);
+  const monthsEarned = credits.reduce((sum, c) => sum + (Number(c.months) || 0), 0);
+  return {
+    visits, uniqueVisitors, signups, successful, pendingRewards, monthsEarned,
+    conversionRate: visits ? Math.round((signups / visits) * 1000) / 10 : null,
+  };
+}

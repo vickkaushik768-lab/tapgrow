@@ -1,5 +1,6 @@
 import { nowIso } from '../lib/ids';
 import type { Db } from '../db';
+import { traffic as referralTraffic, type ReferralTraffic } from './referral';
 
 const IST_OFFSET_MIN = 330; // Asia/Kolkata
 
@@ -25,7 +26,9 @@ export function rangeStart(range: RangeKey): string {
 
 export interface Overview {
   scans: { total: number; today: number; week: number; month: number };
-  clicks: { total: number };
+  visitors: { total: number; today: number };
+  clicks: { total: number; review: number };
+  referrals: ReferralTraffic;
   topDestination: { label: string; kind: string; clicks: number } | null;
   recent: { type: 'scan' | 'click'; at: string; label: string; device: string }[];
   series: { date: string; scans: number; clicks: number }[];
@@ -53,6 +56,19 @@ export function overview(db: Db, businessId: string): Overview {
   const scansWeek = count('scan_events', weekStart);
   const scansMonth = count('scan_events', monthStart);
   const totalClicks = count('click_events');
+  const reviewClicks = Number(
+    db.get("SELECT COUNT(*) AS c FROM click_events WHERE business_id = ? AND kind = 'google_review'", [businessId])?.c ?? 0,
+  );
+  // Unique visitors come from a daily rotating hash, never from a stored IP address.
+  const totalVisitors = Number(
+    db.get('SELECT COUNT(DISTINCT visitor_hash) AS c FROM scan_events WHERE business_id = ? AND visitor_hash IS NOT NULL', [businessId])?.c ?? 0,
+  );
+  const visitorsToday = Number(
+    db.get(
+      'SELECT COUNT(DISTINCT visitor_hash) AS c FROM scan_events WHERE business_id = ? AND visitor_hash IS NOT NULL AND occurred_at >= ?',
+      [businessId, todayStart],
+    )?.c ?? 0,
+  );
 
   const top = db.get(
     `SELECT d.label, d.kind, COUNT(*) AS clicks
@@ -99,7 +115,9 @@ export function overview(db: Db, businessId: string): Overview {
 
   return {
     scans: { total: totalScans, today: scansToday, week: scansWeek, month: scansMonth },
-    clicks: { total: totalClicks },
+    visitors: { total: totalVisitors, today: visitorsToday },
+    clicks: { total: totalClicks, review: reviewClicks },
+    referrals: referralTraffic(db, businessId),
     topDestination: top ? { label: top.label as string, kind: top.kind as string, clicks: Number(top.clicks) } : null,
     recent,
     series,
@@ -108,7 +126,8 @@ export function overview(db: Db, businessId: string): Overview {
 
 export interface Analytics {
   range: RangeKey;
-  totals: { scans: number; clicks: number };
+  totals: { scans: number; clicks: number; visitors: number; reviewClicks: number; referralScans: number };
+  referrals: ReferralTraffic;
   series: { date: string; scans: number; clicks: number }[];
   devices: { device: string; count: number }[];
   destinations: { kind: string; label: string; clicks: number }[];
@@ -118,7 +137,7 @@ export interface Analytics {
 export function analytics(db: Db, businessId: string, range: RangeKey): Analytics {
   const from = rangeStart(range);
   const scanRows = db.all(
-    'SELECT occurred_at, device_category FROM scan_events WHERE business_id = ? AND occurred_at >= ?',
+    'SELECT occurred_at, device_category, visitor_hash, referred_by FROM scan_events WHERE business_id = ? AND occurred_at >= ?',
     [businessId, from],
   );
   const clickRows = db.all(
@@ -159,9 +178,23 @@ export function analytics(db: Db, businessId: string, range: RangeKey): Analytic
     devices.set(device, (devices.get(device) ?? 0) + 1);
   }
 
+  const visitors = new Set<string>();
+  let referralScans = 0;
+  for (const row of scanRows) {
+    if (row.visitor_hash) visitors.add(row.visitor_hash as string);
+    if (row.referred_by) referralScans += 1;
+  }
+  const reviewClicks = clickRows.filter((c) => c.kind === 'google_review').length;
   return {
     range,
-    totals: { scans: scanRows.length, clicks: clickRows.length },
+    totals: {
+      scans: scanRows.length,
+      clicks: clickRows.length,
+      visitors: visitors.size,
+      reviewClicks,
+      referralScans,
+    },
+    referrals: referralTraffic(db, businessId),
     series: [...buckets.entries()].map(([date, v]) => ({ date, ...v })),
     devices: [...devices.entries()].map(([device, count]) => ({ device, count })).sort((a, b) => b.count - a.count),
     destinations: [...dests.values()].sort((a, b) => b.clicks - a.clicks),

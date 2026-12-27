@@ -589,3 +589,55 @@ describe('referral programme', () => {
     expect(none.status).toBe(400);
   });
 });
+
+describe('dashboard analytics from recorded events', () => {
+  it('counts scans, unique visitors, review clicks and referral traffic from real rows only', async () => {
+    await registerUser(h.agent, 'stats@example.com');
+    const created = await createBusiness(h.agent, 'Stats Cafe');
+    const id = created.business.id as string;
+    await h.agent.post(`/api/businesses/${id}/billing/trial`).send({});
+    await h.agent.post(`/api/businesses/${id}/publish`).send({ published: true });
+
+    let stats = await h.agent.get(`/api/businesses/${id}/analytics?range=30d`);
+    expect(stats.status).toBe(200);
+    expect(stats.body.totals.scans).toBe(0);
+    expect(stats.body.totals.visitors).toBe(0);
+    expect(stats.body.totals.reviewClicks).toBe(0);
+    expect(stats.body.referrals.visits).toBe(0);
+    expect(stats.body.referrals.conversionRate).toBeNull();
+
+    const qrCode = created.qr.code as string;
+    const first = await h.agent.get(`/q/${qrCode}`);
+    expect(first.status).toBe(302);
+    const scanId = new URL(first.headers.location, 'http://x').searchParams.get('s')!;
+    await h.agent.get(`/q/${qrCode}`);
+
+    const review = created.destinations.find((d: any) => d.kind === 'google_review');
+    await h.agent.post('/api/public/events').send({ slug: created.page.slug, destinationId: review.id, kind: 'google_review', scanId });
+    await h.agent.post('/api/public/events').send({ slug: created.page.slug, destinationId: review.id, kind: 'google_review', scanId });
+
+    const referrals = await h.agent.get(`/api/businesses/${id}/referrals`);
+    const code = referrals.body.code as string;
+    const visitOne = await h.agent.post('/api/public/referral-visit').send({ code });
+    const visitTwo = await h.agent.post('/api/public/referral-visit').send({ code });
+    expect(visitOne.body.recorded).toBe(true);
+    expect(visitTwo.body.recorded).toBe(false);
+    const unknownCode = await h.agent.post('/api/public/referral-visit').send({ code: 'TGNOSUCH' });
+    expect(unknownCode.body.recorded).toBe(false);
+
+    stats = await h.agent.get(`/api/businesses/${id}/analytics?range=30d`);
+    expect(stats.body.totals.scans).toBe(2);
+    expect(stats.body.totals.visitors).toBe(1);
+    expect(stats.body.totals.clicks).toBe(2);
+    expect(stats.body.totals.reviewClicks).toBe(2);
+    expect(stats.body.referrals.visits).toBe(1);
+    expect(stats.body.referrals.signups).toBe(0);
+    expect(stats.body.referrals.conversionRate).toBe(0);
+    expect(stats.body.referrals.monthsEarned).toBe(0);
+    expect(stats.body.referrals.pendingRewards).toBe(0);
+
+    const scan = h.db.get('SELECT visitor_hash FROM scan_events WHERE business_id = ? LIMIT 1', [id]);
+    expect(String(scan!.visitor_hash)).toMatch(/^[a-f0-9]{20}$/);
+    expect(h.db.all('PRAGMA table_info(scan_events)').map((c: any) => c.name)).not.toContain('ip');
+  });
+});

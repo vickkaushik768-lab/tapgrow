@@ -7,7 +7,8 @@ import { useApiData } from '../../lib/auth';
 type Range = '7d' | '30d' | '90d' | '12m';
 
 interface AnalyticsData {
-  totals: { scans: number; clicks: number };
+  totals: { scans: number; clicks: number; visitors: number; reviewClicks: number; referralScans: number };
+  referrals: { visits: number; uniqueVisitors: number; signups: number; successful: number; pendingRewards: number; monthsEarned: number; conversionRate: number | null };
   series: { date: string; scans: number; clicks: number }[];
   devices: { device: string; count: number }[];
   destinations: { kind: string; label: string; clicks: number }[];
@@ -38,8 +39,14 @@ export default function AnalyticsPage() {
         <>
           <div className="grid gap-4 sm:grid-cols-3">
             <Stat label="Scans" value={data.totals.scans} hint={`In the last ${range}`} />
+            <Stat label="Unique visitors" value={data.totals.visitors} hint="One per person per day, from a daily hash. No IP or device ID is stored." />
             <Stat label="Link clicks" value={data.totals.clicks} hint="Taps on a destination button" />
-            <Stat label="Click rate" value={data.totals.scans ? `${Math.round((data.totals.clicks / data.totals.scans) * 100)}%` : '—'} hint="Clicks per scan" />
+            <Stat label="Google Review clicks" value={data.totals.reviewClicks} hint="Taps on the review button" />
+            <Stat label="Referral visits" value={data.referrals.visits} hint="Opens of your referral link" />
+            <Stat label="Successful referrals" value={data.referrals.successful} hint={`${data.referrals.signups} signed up, ${data.referrals.successful} paid`} />
+            <Stat label="Rewards earned" value={`${data.referrals.monthsEarned} mo`} hint="Credit months earned from referrals" />
+            <Stat label="Pending rewards" value={`${data.referrals.pendingRewards} mo`} hint="Earned but not applied yet" />
+            <Stat label="Referral conversion" value={data.referrals.conversionRate === null ? '—' : `${data.referrals.conversionRate}%`} hint="Signups per referral visit. Blank until someone visits." />
           </div>
 
           <Card>

@@ -70,7 +70,11 @@ export function Register() {
   const navigate = useNavigate();
   React.useEffect(() => {
     const ref = new URLSearchParams(window.location.search).get('ref');
-    if (ref) localStorage.setItem('tg_ref', ref.trim().toUpperCase());
+    if (!ref) return;
+    const code = ref.trim().toUpperCase();
+    localStorage.setItem('tg_ref', code);
+    // Count the visit once, on the server, with no personal data attached.
+    void api.post('/api/public/referral-visit', { code }).catch(() => undefined);
   }, []);
   const [form, setForm] = useState({ fullName: '', email: '', password: '' });
   const [error, setError] = useState<string | null>(null);
