@@ -18,15 +18,15 @@ import PhysicalCard from './pages/app/PhysicalCard';
 import SettingsPage from './pages/app/Settings';
 import HelpPage from './pages/app/Help';
 import FeedbackPage from './pages/app/Feedback';
-import ReferralsPage from './pages/app/Referrals';
+import CustomersPage from './pages/app/Customers';
 import AdminOverview from './pages/admin/AdminOverview';
 import AdminBusinesses from './pages/admin/AdminBusinesses';
+import AdminCustomers from './pages/admin/AdminCustomers';
 import AdminPayments from './pages/admin/AdminPayments';
 import AdminOrders from './pages/admin/AdminOrders';
 import AdminUsers from './pages/admin/AdminUsers';
 import AdminTickets from './pages/admin/AdminTickets';
 import AdminFeedback from './pages/admin/AdminFeedback';
-import AdminReferrals from './pages/admin/AdminReferrals';
 import AdminAudit from './pages/admin/AdminAudit';
 import AdminSettings from './pages/admin/AdminSettings';
 
@@ -65,7 +65,7 @@ export default function App() {
           <Route path="settings" element={<SettingsPage />} />
           <Route path="help" element={<HelpPage />} />
           <Route path="feedback" element={<FeedbackPage />} />
-          <Route path="referrals" element={<ReferralsPage />} />
+          <Route path="customers" element={<CustomersPage />} />
         </Route>
         <Route path="/app/onboarding" element={<Onboarding />} />
       </Route>
@@ -74,12 +74,12 @@ export default function App() {
         <Route path="/admin" element={<AdminLayout />}>
           <Route index element={<AdminOverview />} />
           <Route path="businesses" element={<AdminBusinesses />} />
+          <Route path="customers" element={<AdminCustomers />} />
           <Route path="payments" element={<AdminPayments />} />
           <Route path="orders" element={<AdminOrders />} />
           <Route path="users" element={<AdminUsers />} />
           <Route path="tickets" element={<AdminTickets />} />
           <Route path="feedback" element={<AdminFeedback />} />
-          <Route path="referrals" element={<AdminReferrals />} />
           <Route path="audit" element={<AdminAudit />} />
           <Route path="settings" element={<AdminSettings />} />
         </Route>

@@ -211,8 +211,8 @@ export function DashboardLayout() {
     { to: '/app/page', label: 'My Digital Page', icon: 'page' },
     { to: '/app/details', label: 'Business Details', icon: 'details' },
     { to: '/app/analytics', label: 'Analytics', icon: 'analytics' },
+    { to: '/app/customers', label: 'Customers', icon: 'users' },
     { to: '/app/feedback', label: 'Feedback', icon: 'help' },
-    { to: '/app/referrals', label: 'Referrals', icon: 'users' },
     { to: '/app/subscription', label: 'Subscription', icon: 'subscription' },
     { to: '/app/card', label: 'Physical Card', icon: 'card' },
     { to: '/app/settings', label: 'Settings', icon: 'settings' },
@@ -320,12 +320,12 @@ export function AdminLayout() {
   const nav = [
     { to: '/admin', label: 'Overview', icon: 'overview', end: true },
     { to: '/admin/businesses', label: 'Businesses', icon: 'details' },
+    { to: '/admin/customers', label: 'Customers', icon: 'users' },
     { to: '/admin/payments', label: 'Payments', icon: 'subscription' },
     { to: '/admin/orders', label: 'Card Orders', icon: 'orders' },
     { to: '/admin/users', label: 'Users', icon: 'users' },
     { to: '/admin/tickets', label: 'Support', icon: 'help' },
     { to: '/admin/feedback', label: 'Feedback', icon: 'page' },
-    { to: '/admin/referrals', label: 'Referrals', icon: 'users' },
     { to: '/admin/audit', label: 'Audit Logs', icon: 'audit' },
     { to: '/admin/settings', label: 'Settings', icon: 'settings' },
   ];
