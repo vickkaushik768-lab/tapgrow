@@ -251,3 +251,12 @@ the optional notice is stored with each evidence row and folded into the hash; t
 with a real total; the fifteen-second timer goes through the same coalesced snapshot path; and the
 click-event route sanitises its scan id the same way capture does, so the Postgres UUID column cannot
 be broken by a stray query parameter.
+
+### Menu photo viewer: thumb first, and usable without a pointer
+
+Swiping turns the page, with a vertical drag left as a scroll so a tall card stays readable. Previous
+and Next remain, the arrow keys do the same, Escape closes, and focus moves into the viewer, is kept
+inside it and returns to the thumbnail on close. The viewer renders in a portal on document.body and
+locks the page behind it. Verified in a browser at 390x844: swipe left reaches 2 of 2, swipe right
+returns, a vertical drag changes nothing, Tab never leaves the dialog, Escape closes, and focus comes
+back to the thumbnail.

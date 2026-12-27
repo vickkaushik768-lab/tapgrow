@@ -61,6 +61,10 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [showHours, setShowHours] = useState(false);
   const [menuAt, setMenuAt] = useState<number | null>(null);
+  const viewerRef = React.useRef<HTMLDivElement | null>(null);
+  const closeRef = React.useRef<HTMLButtonElement | null>(null);
+  const restoreFocusRef = React.useRef<HTMLElement | null>(null);
+  const swipeRef = React.useRef<{ x: number; y: number } | null>(null);
   const [showFeedback, setShowFeedback] = useState(false);
   const [feedback, setFeedback] = useState({ name: '', phone: '', rating: 0, message: '' });
   const [feedbackBusy, setFeedbackBusy] = useState(false);
@@ -76,16 +80,59 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {
   }, [demo, slug]);
 
   const state = useMemo(() => openState(data?.openingHours), [data?.openingHours]);
+  // Read here as well as below, because the viewer's effects need the count before the early return.
+  const menuCount = data?.menuImages?.length ?? 0;
 
-  // While a menu photo fills the screen, the page behind it must not scroll.
+  // While a menu photo fills the screen, the page behind it must not scroll, the keyboard must not
+  // walk out of the viewer, and closing it must put the reader back on the thumbnail they opened.
+  const viewerOpen = menuAt !== null;
   useEffect(() => {
-    if (menuAt === null) return;
-    const previous = document.body.style.overflow;
+    if (!viewerOpen) return;
+    const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+    restoreFocusRef.current = document.activeElement as HTMLElement | null;
+    closeRef.current?.focus();
+
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setMenuAt(null);
+        return;
+      }
+      if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        setMenuAt((at) => (at === null ? null : Math.min(menuCount - 1, at + 1)));
+        return;
+      }
+      if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        setMenuAt((at) => (at === null ? null : Math.max(0, at - 1)));
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const focusable = Array.from(
+        viewerRef.current?.querySelectorAll<HTMLElement>('button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])') || [],
+      );
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+
+    document.addEventListener('keydown', onKey);
     return () => {
-      document.body.style.overflow = previous;
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener('keydown', onKey);
+      restoreFocusRef.current?.focus?.();
     };
-  }, [menuAt]);
+    // The count is read inside the handler, so a changed set re-binds the keys.
+  }, [viewerOpen, menuCount]);
 
   async function open(destination: { id: string; kind: string; url: string }) {
     try {
@@ -154,6 +201,10 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {
   const rest = data.destinations.filter(
     (d) => !['google_review', 'whatsapp', 'phone'].includes(d.kind) && !(d.kind === 'menu' && menuImages.length > 0),
   );
+
+  function step(direction: -1 | 1) {
+    setMenuAt((at) => (at === null ? null : Math.min(menuImages.length - 1, Math.max(0, at + direction))));
+  }
 
   return (
     <div className="min-h-screen bg-cream">
@@ -347,25 +398,54 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {
         ) : null}
 
         {menuAt !== null && menuImages[menuAt] ? createPortal(
-          <div className="fixed inset-0 z-50 flex flex-col bg-ink" role="dialog" aria-modal="true" aria-label="Menu photo">
+          <div
+            ref={viewerRef}
+            tabIndex={-1}
+            className="fixed inset-0 z-50 flex flex-col bg-ink"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Menu photo ${menuAt + 1} of ${menuImages.length}`}
+          >
             <div className="flex items-center justify-between px-4 py-3 text-cream">
               <span className="text-xs tracking-wide">{menuAt + 1} / {menuImages.length}</span>
-              <button type="button" onClick={() => setMenuAt(null)} aria-label="Close menu photo" className="rounded-lg border border-white/20 px-3 py-1 text-sm">
+              <button ref={closeRef} type="button" onClick={() => setMenuAt(null)} aria-label="Close menu photo" className="rounded-lg border border-white/20 px-3 py-1 text-sm">
                 Close
               </button>
             </div>
-            <div className="flex flex-1 items-center justify-center overflow-auto px-2 pb-4">
+            <div
+              className="flex flex-1 items-center justify-center overflow-auto px-2 pb-2"
+              style={{ touchAction: 'pan-y' }}
+              onPointerDown={(event) => {
+                swipeRef.current = { x: event.clientX, y: event.clientY };
+              }}
+              onPointerUp={(event) => {
+                const start = swipeRef.current;
+                swipeRef.current = null;
+                if (!start) return;
+                const dx = event.clientX - start.x;
+                const dy = event.clientY - start.y;
+                // A thumb moving sideways is a page turn; a mostly vertical drag is a scroll.
+                if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.2) step(dx < 0 ? 1 : -1);
+              }}
+              onPointerCancel={() => {
+                swipeRef.current = null;
+              }}
+            >
               <img
                 src={menuImages[menuAt].url}
                 alt={`Menu, page ${menuAt + 1} of ${menuImages.length}`}
-                className="max-h-full max-w-full rounded-lg object-contain"
+                draggable={false}
+                className="max-h-full max-w-full select-none rounded-lg object-contain"
               />
             </div>
+            {menuImages.length > 1 ? (
+              <p className="pb-1 text-center text-[0.68rem] text-cream/60">Swipe left or right for the next page</p>
+            ) : null}
             {menuImages.length > 1 ? (
               <div className="flex items-center justify-between gap-3 px-4 pb-5 text-cream">
                 <button
                   type="button"
-                  onClick={() => setMenuAt((at) => (at === null ? null : Math.max(0, at - 1)))}
+                  onClick={() => step(-1)}
                   disabled={menuAt === 0}
                   className="rounded-lg border border-white/20 px-4 py-2 text-sm disabled:opacity-40"
                 >
@@ -373,7 +453,7 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setMenuAt((at) => (at === null ? null : Math.min(menuImages.length - 1, at + 1)))}
+                  onClick={() => step(1)}
                   disabled={menuAt === menuImages.length - 1}
                   className="rounded-lg border border-white/20 px-4 py-2 text-sm disabled:opacity-40"
                 >

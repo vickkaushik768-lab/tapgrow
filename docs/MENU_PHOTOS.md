@@ -11,6 +11,13 @@ It shows the photos as thumbnails in the owner's order, with a line saying to ta
 Tapping opens a dark full-screen viewer with the photo, a page count, Previous and Next when there is
 more than one, and Close.
 
+The viewer is built for a thumb first. Swiping left or right turns the page; a mostly vertical drag
+scrolls the photo instead of turning it, so a tall menu card can still be read. Previous and Next
+stay for anyone who does not swipe, the arrow keys do the same on a keyboard, Escape closes it, and
+focus moves into the viewer on open, stays inside it while it is open, and returns to the thumbnail
+that opened it on close. It renders in a portal on `document.body`, so no ancestor can clip it, and
+the page behind it does not scroll while it is open.
+
 When a business has a menu **link** and no photos, nothing changes: the link still appears with the
 other destination buttons. Once photos exist, the link is hidden so the same menu does not appear
 twice. Deleting every photo brings the link back.

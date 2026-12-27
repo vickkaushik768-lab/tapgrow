@@ -187,3 +187,17 @@ New tests that fail on the pre-review code:
 Browser check on a fresh instance, screenshots in `/downloads/tapgrow-capture/`: two customers, one
 eligible and one removed, the removal form and its confirmation, the admin list at 1280 and 390 with
 the removed badge and the Add back action. No console errors.
+
+## 27 December 2026 — menu photo viewer
+
+Checked with `scripts/viewer-check.cjs` against a local instance at 390x844 (mobile emulation):
+
+- the dialog is labelled "Menu photo 1 of 2" and focus lands on Close when it opens
+- Tab pressed six times never leaves the dialog
+- a horizontal pointer drag turns the page (2 of 2), the reverse drag returns, and a mostly vertical
+  drag changes nothing
+- Escape closes the viewer and focus returns to the thumbnail that opened it
+- Previous and Next still move between photos, and Close closes
+
+No console or page errors. `npx vitest run` is unchanged at 87 passing; this change touches only the
+viewer's interaction.
