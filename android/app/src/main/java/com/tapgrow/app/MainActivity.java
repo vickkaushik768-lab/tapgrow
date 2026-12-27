@@ -9,6 +9,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.Message;
+import android.util.Log;
 import android.webkit.CookieManager;
 import android.webkit.DownloadListener;
 import android.webkit.URLUtil;
@@ -42,6 +43,19 @@ public class MainActivity extends BridgeActivity {
         WebView webView = bridge.getWebView();
         if (webView == null) return;
 
+        // The session cookie (tg_session) is HttpOnly and carried natively by the WebView, so
+        // accept cookies here and keep third-party cookies off. Android holds the cookie jar in
+        // memory and writes it to disk on its own schedule; onPause flushes it so a cookie set
+        // just before the app is closed is not lost.
+        CookieManager cookies = CookieManager.getInstance();
+        cookies.setAcceptCookie(true);
+        cookies.setAcceptThirdPartyCookies(webView, false);
+
+        if (BuildConfig.DEBUG) {
+            Log.d("tapgrow", "session cookie present: " + (CookieManager.getInstance()
+                .getCookie("https://tapgrow.onrender.com") != null));
+        }
+
         // window.open(url, '_blank') is how the public business page opens WhatsApp,
         // Google review and map links. A WebView only reports those when multiple
         // windows are enabled; the popup is then handed to the system (see below).
@@ -65,6 +79,13 @@ public class MainActivity extends BridgeActivity {
                 }
             }
         });
+    }
+
+    @Override
+    public void onPause() {
+        super.onPause();
+        // Persist the in-memory WebView cookie jar so the session survives the app being closed.
+        CookieManager.getInstance().flush();
     }
 
     /** Opens a URL in whatever app owns it: WhatsApp, the browser, Google Maps, the dialer. */
