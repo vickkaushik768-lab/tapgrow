@@ -1,4 +1,5 @@
-# Render blueprint. Free plan, no card. SQLite lives on the ephemeral disk, so the
+# Render blueprint. Free plan, no card. APP_URL is derived from RENDER_EXTERNAL_URL on Render,
+# so the service gets its own public address without a manual env var. SQLite lives on the ephemeral disk, so the
 # app re-migrates and re-seeds on every boot: fine for a demo link, not for real data.
 services:
   - type: web
@@ -13,8 +14,6 @@ services:
         value: production
       - key: PORT
         value: 8787
-      - key: APP_URL
-        sync: false
       - key: SESSION_SECRET
         generateValue: true
       - key: UPI_VPA
