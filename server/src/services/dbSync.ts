@@ -101,15 +101,31 @@ export async function restoreDatabase(dbPath: string): Promise<{ restored: boole
   }
 }
 
-let lastUploaded = 0;
+let lastSignature = '';
 let seq = 0;
+
+/**
+ * With WAL enabled, a write can land in the -wal file without changing the main file's size,
+ * so the change signal has to cover the sidecars as well.
+ */
+function signature(dbPath: string): string {
+  const stamp = (file: string) => {
+    try {
+      const st = fs.statSync(file);
+      return `${st.size}:${Math.round(st.mtimeMs)}`;
+    } catch {
+      return '0:0';
+    }
+  };
+  return [stamp(dbPath), stamp(`${dbPath}-wal`), stamp(`${dbPath}-shm`)].join('|');
+}
 
 /** Snapshots the database consistently, then replaces the stored copy atomically. */
 export async function pushSnapshot(dbPath: string): Promise<boolean> {
   if (!configured()) return false;
   if (!fs.existsSync(dbPath)) return false;
-  const stat = fs.statSync(dbPath);
-  if (stat.size === lastUploaded) return false;
+  const sig = signature(dbPath);
+  if (sig === lastSignature) return false;
   const snapshotPath = `${dbPath}.snapshot-${Date.now()}`;
   try {
     const { DatabaseSync } = require('node:sqlite');
@@ -133,7 +149,7 @@ export async function pushSnapshot(dbPath: string): Promise<boolean> {
     if (previous && previous !== versionKey) {
       await fetch(objectUrl(previous), { method: 'DELETE', headers: headers() }).catch(() => undefined);
     }
-    lastUploaded = stat.size;
+    lastSignature = sig;
     return true;
   } catch (err) {
     console.error(`[db-sync] snapshot failed: ${(err as Error).message}`);
