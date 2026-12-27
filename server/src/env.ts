@@ -51,6 +51,7 @@ export const env = {
   databaseMode: (str('DATABASE_MODE', 'sqlite') as 'sqlite' | 'postgres'),
   databasePath: str('DATABASE_PATH', path.resolve(process.cwd(), 'data', 'tapgrow.db')),
   databaseUrl: str('DATABASE_URL', ''),
+  dbSyncSeconds: num('DB_SYNC_SECONDS', 15),
 
   // auth
   authMode: (str('AUTH_MODE', 'local') as 'local' | 'supabase'),
