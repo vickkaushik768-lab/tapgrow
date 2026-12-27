@@ -152,3 +152,28 @@ run here before the file was created.
 - If the restore cannot complete, uploads stop for that instance rather than replacing a good
   stored snapshot with a freshly seeded database.
 - A signup now pushes a snapshot immediately instead of waiting for the fifteen-second tick.
+
+## Sign-in: what was actually wrong, and what changed (27 Dec)
+
+- The account was never missing. The row for the address he used existed with a well-formed scrypt
+  hash; there was no restart between his signup and his failed sign-in. The password the server
+  received simply did not match the stored hash, and the app gave him no way to notice: no
+  confirm-password field, no show-password toggle, and no reset email (RESEND_API_KEY is unset, so
+  reset mail only queues in email_outbox).
+- Signup now asks for the password twice, both password fields have a Show/Hide toggle, and both
+  forms carry autocapitalize="none", autocorrect="off" and spellcheck="false" so an Android
+  keyboard cannot quietly change what was typed.
+- Passwords are trimmed at signup, and sign-in tries the trimmed form before the exact text, so a
+  stray space from a keyboard neither gets stored nor locks an older account out.
+- A successful sign-in now pushes a database snapshot immediately, so a restart cannot drop the
+  session row before the next sync.
+- Tests cover the case his real life hit: sign up, throw the session away, sign in again; a wrong
+  password still returns 401; the email is matched whatever case it is typed in.
+
+## Email: what works today (27 Dec)
+
+- With no verified domain, Resend's shared sender only delivers to the account owner's own address.
+  A reset or receipt to any other address fails with 403. Mail failures are written to the
+  email_outbox row with the provider's error, so a failure is visible instead of silent.
+- Until a Resend key is present, a password reset cannot reach the user by email: an admin reset is
+  the only route. Do not build a reset that silently does nothing.

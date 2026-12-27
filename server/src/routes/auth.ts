@@ -30,7 +30,11 @@ export function authRouter(db: Db): Router {
     authRateLimit,
     asyncHandler(async (req, res) => {
       const input = registerSchema.parse(req.body);
-      const problems = passwordProblems(input.password);
+      // Passwords have no meaningful surrounding whitespace, and an Android keyboard can add
+      // a trailing space without the user seeing it. Trim once, at signup, so what is stored is
+      // what the user meant to type.
+      const password = input.password.trim();
+      const problems = passwordProblems(password);
       if (problems.length) throw badRequest(problems.join(' '), problems);
       const existing = db.get('SELECT id FROM profiles WHERE email = ?', [input.email]);
       if (existing) throw conflict('An account with that email already exists. Sign in instead.');
@@ -40,7 +44,7 @@ export function authRouter(db: Db): Router {
       db.run(
         `INSERT INTO profiles (id, email, password_hash, full_name, phone, role, email_verified, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, 'user', 0, ?, ?)`,
-        [id, input.email, hashPassword(input.password), input.fullName, input.phone ?? null, now, now],
+        [id, input.email, hashPassword(password), input.fullName, input.phone ?? null, now, now],
       );
       const token = randomToken(32);
       db.run(
@@ -70,13 +74,21 @@ export function authRouter(db: Db): Router {
     asyncHandler(async (req, res) => {
       const input = loginSchema.parse(req.body);
       const row = db.get('SELECT * FROM profiles WHERE email = ?', [input.email]);
-      if (!row || !verifyPassword(input.password, row.password_hash as string)) {
+      // Try the trimmed password first, then the exact text as typed. Accounts created before
+      // signup started trimming may still carry a stray leading or trailing space.
+      const typed = input.password;
+      const candidates = typed === typed.trim() ? [typed] : [typed.trim(), typed];
+      const ok = Boolean(row) && candidates.some((candidate) => verifyPassword(candidate, row!.password_hash as string));
+      if (!row || !ok) {
         throw unauthorized('Email or password is incorrect.');
       }
       db.run('UPDATE profiles SET last_login_at = ? WHERE id = ?', [nowIso(), row.id]);
       const session = createSession(db, row.id as string, req.headers['user-agent']);
       res.cookie(SESSION_COOKIE, session.token, cookieOptions());
       audit(db, { actorId: row.id as string, actorEmail: row.email as string, action: 'auth.login', entityType: 'profile', entityId: row.id as string });
+      // The session row is part of the snapshot at once, so a restart cannot log the user out
+      // for up to a full sync interval.
+      pushSnapshotNow();
       res.json({ user: publicUser(row) });
     }),
   );

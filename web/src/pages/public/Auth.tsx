@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Alert, Button, Field, Input } from '../../components/ui';
+import { Alert, Button, Field, Input, PasswordInput } from '../../components/ui';
 import { useAuth } from '../../lib/auth';
 import { api, ApiError } from '../../lib/api';
 
@@ -42,7 +42,9 @@ export function Login() {
     setBusy(true);
     setError(null);
     try {
-      const user = await login(form.email, form.password);
+      // A password has no meaningful surrounding spaces; trimming here stops a keyboard's
+      // trailing space from making a correct password look wrong.
+      const user = await login(form.email, form.password.trim());
       const next = params.get('next');
       navigate(next || (user.role === 'admin' ? '/admin' : '/app'), { replace: true });
     } catch (err) {
@@ -56,8 +58,8 @@ export function Login() {
     <AuthShell title="Welcome back." subtitle="Sign in to your business dashboard." footer={<>New to TapGrow? <Link to="/register" className="link-quiet">Create an account</Link></>}>
       <form onSubmit={submit} className="space-y-4">
         {error ? <Alert tone="danger">{error}</Alert> : null}
-        <Field label="Email"><Input type="email" autoComplete="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required /></Field>
-        <Field label="Password"><Input type="password" autoComplete="current-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required /></Field>
+        <Field label="Email"><Input type="email" autoComplete="email" inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required /></Field>
+        <Field label="Password"><PasswordInput autoComplete="current-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required /></Field>
         <Button type="submit" className="w-full" loading={busy} size="lg">Sign in</Button>
         <p className="text-center text-sm"><Link to="/forgot-password" className="link-quiet">Forgot your password?</Link></p>
       </form>
@@ -77,6 +79,7 @@ export function Register() {
     void api.post('/api/public/referral-visit', { code }).catch(() => undefined);
   }, []);
   const [form, setForm] = useState({ fullName: '', email: '', password: '' });
+  const [confirm, setConfirm] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -84,8 +87,14 @@ export function Register() {
     e.preventDefault();
     setBusy(true);
     setError(null);
+    const password = form.password.trim();
+    if (password !== confirm.trim()) {
+      setError('Those two passwords are not the same. Type the same password in both boxes.');
+      setBusy(false);
+      return;
+    }
     try {
-      await register(form);
+      await register({ ...form, password });
       navigate('/app/onboarding', { replace: true });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Could not create the account.');
@@ -99,8 +108,9 @@ export function Register() {
       <form onSubmit={submit} className="space-y-4">
         {error ? <Alert tone="danger">{error}</Alert> : null}
         <Field label="Your name" required><Input value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} autoComplete="name" required /></Field>
-        <Field label="Email" required><Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} autoComplete="email" required /></Field>
-        <Field label="Password" hint="At least 10 characters, with a letter and a number." required><Input type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} autoComplete="new-password" required minLength={10} /></Field>
+        <Field label="Email" required><Input type="email" inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} autoComplete="email" required /></Field>
+        <Field label="Password" hint="At least 10 characters, with a letter and a number." required><PasswordInput value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} autoComplete="new-password" required minLength={10} /></Field>
+        <Field label="Confirm password" hint="Type it again, so a typo cannot lock you out." required><PasswordInput value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="new-password" required minLength={10} /></Field>
         <Button type="submit" className="w-full" size="lg" loading={busy}>Create account</Button>
         <p className="text-center text-xs text-muted">By continuing you agree to the <Link to="/legal/terms" className="link-quiet">terms</Link> and <Link to="/legal/privacy" className="link-quiet">privacy policy</Link>.</p>
       </form>

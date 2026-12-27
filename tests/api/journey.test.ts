@@ -778,3 +778,44 @@ describe('section 7 security checks', () => {
     expect(applied.status).toBe(400);
   });
 });
+
+describe('signing in after signing up', () => {
+  const password = 'Sunrise-Pass-2026';
+
+  it('signs up, throws the session away, and signs in again', async () => {
+    const email = 'comeback@example.com';
+    await registerUser(h.agent, email, password);
+    // A fresh agent is the app after it was closed and reopened: no session cookie at all.
+    const reopened = request.agent(h.app);
+    const me = await reopened.get('/api/auth/me');
+    expect(me.body.user).toBeNull();
+    const res = await reopened.post('/api/auth/login').send({ email, password });
+    expect(res.status).toBe(200);
+    expect(res.body.user.email).toBe(email);
+  });
+
+  it('ignores spaces around the password at signup and at sign-in', async () => {
+    const email = 'spaced@example.com';
+    await registerUser(h.agent, email, `  ${password}  `);
+    const reopened = request.agent(h.app);
+    const res = await reopened.post('/api/auth/login').send({ email, password: `${password} ` });
+    expect(res.status).toBe(200);
+  });
+
+  it('still refuses a wrong password', async () => {
+    const email = 'wrongpass@example.com';
+    await registerUser(h.agent, email, password);
+    const reopened = request.agent(h.app);
+    const res = await reopened.post('/api/auth/login').send({ email, password: 'Not-The-Password-1' });
+    expect(res.status).toBe(401);
+    expect(res.body.error.message).toBe('Email or password is incorrect.');
+  });
+
+  it('finds the account whatever case the email is typed in', async () => {
+    const email = 'case@example.com';
+    await registerUser(h.agent, email, password);
+    const reopened = request.agent(h.app);
+    const res = await reopened.post('/api/auth/login').send({ email: '  CaSe@Example.COM ', password });
+    expect(res.status).toBe(200);
+  });
+});

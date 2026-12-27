@@ -98,6 +98,35 @@ export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttribute
   return <input ref={ref} className={`input ${className}`} {...rest} />;
 });
 
+/**
+ * Password field with a show/hide toggle and the keyboard hints a password needs: no
+ * autocapitalisation, no autocorrect, no spellcheck. Without these an Android keyboard can
+ * change what the user typed, and a password they cannot see becomes a password they cannot use.
+ */
+export function PasswordInput({ className = '', ...rest }: React.InputHTMLAttributes<HTMLInputElement>) {
+  const [shown, setShown] = useState(false);
+  return (
+    <div className="relative">
+      <input
+        {...rest}
+        type={shown ? 'text' : 'password'}
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
+        className={`input pr-[4.5rem] ${className}`}
+      />
+      <button
+        type="button"
+        onClick={() => setShown((v) => !v)}
+        className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg px-2.5 py-1 text-xs font-medium text-ink/60 hover:bg-sand"
+        aria-label={shown ? 'Hide password' : 'Show password'}
+      >
+        {shown ? 'Hide' : 'Show'}
+      </button>
+    </div>
+  );
+}
+
 export function Textarea({ className = '', ...rest }: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
   return <textarea className={`input min-h-[104px] resize-y ${className}`} {...rest} />;
 }
