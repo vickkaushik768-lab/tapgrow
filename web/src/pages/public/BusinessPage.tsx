@@ -17,6 +17,7 @@ interface Landing {
   mapsUrl?: string | null;
   openingHours?: Hours[] | null;
   feedbackEnabled?: boolean;
+  captureOffer?: { percent: number; headline: string; note: string } | null;
   menuImages?: { id: string; url: string; width: number | null; height: number | null }[];
 }
 
@@ -65,7 +66,7 @@ function isNativeShell(): boolean {
   return Boolean(capacitor?.isNativePlatform?.());
 }
 
-function openExternally(url: string) {
+export function openExternally(url: string) {
   if (isNativeShell()) {
     window.location.href = url;
     return;
@@ -329,7 +330,12 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {  co
         ) : null}
 
         {!data.business.isDemo ? (
-          <CaptureCard slug={data.business.slug} businessName={data.business.name} scanId={scanId} />
+          <CaptureCard
+            slug={data.business.slug}
+            businessName={data.business.name}
+            scanId={scanId}
+            offer={data.captureOffer ?? null}
+          />
         ) : null}
 
         <div className="mt-3 space-y-2.5 px-5">

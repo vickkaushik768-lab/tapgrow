@@ -260,3 +260,97 @@ inside it and returns to the thumbnail on close. The viewer renders in a portal 
 locks the page behind it. Verified in a browser at 390x844: swipe left reaches 2 of 2, swipe right
 returns, a vertical drag changes nothing, Tab never leaves the dialog, Escape closes, and focus comes
 back to the thumbnail.
+
+### The capture offer: a reason to leave a number
+
+| Question | Decision |
+| --- | --- |
+| Where does the offer live? | On the business (`capture_offer_enabled`, `capture_offer_percent`), set from its own endpoint so the percent is validated rather than passed through as text |
+| How does the page say it? | The card's headline is built from the percent, so the copy and the number cannot disagree; the note under the form says the tick is optional and does not change the discount |
+| What if there is no offer? | Nothing renders, no code is issued, and the consent hash is byte-identical to what it was before the feature existed. A test asserts that hash |
+| Is the discount conditional on the marketing tick? | No. A customer who ticks nothing still gets a code, and the code is issued identically for new, returning and removed numbers |
+| How is the code made? | HMAC-SHA256 over the session secret, business id and customer id, six characters from an alphabet without lookalikes. Not derived from the phone, stable per customer, different per business, unique per business in the database |
+| What happens when the percent changes? | The offer live at signup is copied onto the customer row and every evidence row, so an earlier customer keeps their percent and their code. The offer text joins the policy hash only when there is one, so old hashes still verify |
+| Does the consent version move? | No. The wording a customer agreed to did not change; the offer is what they were promised, and it is recorded beside the consent, not inside it |
+
+Verified in a browser at 390 width: the owner's card at rest and switched on, the public card with
+the offer above the form, and the thank-you showing the code.
+
+Re-checked on the rebase onto bf2a036, in a browser at 390 width with the offer live
+(`scripts/capture-guard-check.cjs`, 16 checks, all passing): an empty submit is refused in the page
+with no request sent, a five-digit number is refused the same way, a fresh open has both boxes
+unticked and the fields empty, a valid capture is accepted and shows a six-character code, the tick
+does not survive the save, and Maps, WhatsApp, Review and Instagram all leave the page. The empty
+submit is tested with the browser's own validation removed, because that is the WebView case.
+
+### The public page was shipping the whole app
+
+Measured on a throttled profile (400 kbps, 400 ms RTT, 4x CPU) before any design work: first
+contentful paint 17.1 s, 816 KB over 7 requests, one 778 KB JavaScript chunk. The scan landed on a
+page that loaded the admin dashboard and the charts library before it could paint.
+
+Every route except the public business page is now behind a lazy boundary, so the page a customer
+reaches from a QR code carries only itself. Same profile, same page:
+
+| | before | after |
+| --- | --- | --- |
+| first contentful paint | 17.1 s | 6.2 s |
+| total transfer | 816 KB | 266 KB |
+| requests | 7 | 7 |
+| largest chunk | 778 KB | 228 KB (charts now 396 KB, loaded only by the analytics screens) |
+
+Desktop, unthrottled: 128 ms to 120 ms first paint, 902 KB to 352 KB transferred, so nothing got
+slower for the fast case.
+
+`scripts/route-walk.cjs` proves the split did not break anything: 42 checks, all passing. Fourteen
+public routes, eleven owner routes, ten admin routes, each opened cold with its own heading read back
+(so a route that silently fell back to another page fails), plus the menu upload input and the offer
+card on My digital page, and no page errors on any of the three sessions.
+
+What is left is transfer, not execution: the entry chunk is 228 KB raw and the server does not
+compress it. Gzipped it is about 72 KB, which is the difference between 6.2 s and roughly 2 s on
+this profile. That belongs in its own commit, with its own numbers.
+
+### Compressed on the way out
+
+The split left 228 KB of raw JavaScript in the page's path. The server now compresses responses:
+gzip, or brotli when the client asks for it, for anything above a kilobyte that is text, JSON,
+JavaScript or SVG. Same throttled profile and same page:
+
+| | before compression | after |
+| --- | --- | --- |
+| first contentful paint | 6.2 s | 2.5 s |
+| total transfer | 266 KB | 77 KB |
+| requests | 7 | 7 |
+| largest chunk, on the wire | 228 KB | 72 KB |
+
+Desktop, unthrottled: 108 ms first paint, 352 KB to 163 KB transferred. From the original 17.1 s and
+816 KB, the page is now 2.5 s and 77 KB on a slow phone.
+
+Two things it must not do, both checked: the JSON API still answers gzipped with `Vary:
+Accept-Encoding`, so no cache can serve a compressed body to a client that cannot read it; and images
+are left alone - the demo QR PNG comes back with no `Content-Encoding` at all, and uploads, invoices
+and menu images are skipped by path before anything is buffered. 108 tests, the 42-route walk and the
+16-check capture guard all pass with it on.
+
+### The thank-you must not be an oracle
+
+Returning `offer.existing` from the public capture made the response a membership test again: submit
+any number, read one boolean, learn whether that business has them. It was the leak the identical-
+response rule closed. The flag is gone; the response carries the code and the percent that code holds
+and nothing else, so a first capture and a repeat capture of the same number are byte for byte the
+same, and a number never seen before has the same shape. The thank-you reads "Your code · X% off" and
+"Show it at the counter", which is honest whether it is their first or their fifth, and the card
+carries the "new sign-ups" framing where it belongs.
+
+A test now compares the two responses byte for byte, and two others assert the field is absent rather
+than asserting what it said.
+
+### A failed chunk is a message, not a white screen
+
+The split made every route except the public page a fetch. A Suspense fallback covers a page that is
+still loading; it does not cover one that fails, so a stale index.html asking for chunks a deploy
+replaced would unmount the tree into a blank page. `ErrorBoundary` now wraps the routes: a chunk
+failure reloads once (guarded by sessionStorage so a real error cannot loop), and if that does not
+fix it the page says what happened and offers a reload and a way home. 109 tests, build clean, the
+16-check capture guard still passing.

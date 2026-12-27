@@ -73,8 +73,11 @@ export function consentCopy(channel: ConsentChannel): ConsentChannelCopy {
  * The hash binds the channel wording and the optional notice together, because both were on screen
  * when the box was ticked. Change either one and the hash changes, which is the point.
  */
-export function consentHash(text: string, notice: string = CONSENT_NOTICE): string {
-  return createHash('sha256').update(`${text}\n\n${notice}`, 'utf8').digest('hex');
+export function consentHash(text: string, notice: string = CONSENT_NOTICE, offer: string = ''): string {
+  // The offer joins the hash only when there is one, so a business without an offer keeps producing
+  // exactly the hashes it produced before the offer existed.
+  const parts = offer ? [text, notice, offer] : [text, notice];
+  return createHash('sha256').update(parts.join('\n\n'), 'utf8').digest('hex');
 }
 
 export function withdrawalHash(notice: string = WITHDRAWAL_NOTICE): string {

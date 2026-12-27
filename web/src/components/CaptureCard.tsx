@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api, ApiError } from '../lib/api';
+import { nationalMobile } from '../../../shared/phone';
 import { Button, Checkbox, Field, Input, Select } from './ui';
 
 /**
@@ -28,7 +29,21 @@ const DAYS = Array.from({ length: 31 }, (_, i) => i + 1);
 
 type Mode = 'closed' | 'form' | 'saved' | 'remove' | 'removed';
 
-export function CaptureCard({ slug, businessName, scanId }: { slug: string; businessName: string; scanId: string | null }) {
+export interface CardOffer {
+  percent: number;
+  headline: string;
+  note: string;
+}
+
+export function CaptureCard({
+  slug, businessName, scanId, offer = null,
+}: {
+  slug: string;
+  businessName: string;
+  scanId: string | null;
+  /** The owner's discount for leaving a number, or null when they have it switched off. */
+  offer?: CardOffer | null;
+}) {
   const [policy, setPolicy] = useState<ConsentPolicy | null>(null);
   const [policyFailed, setPolicyFailed] = useState(false);
   const [mode, setMode] = useState<Mode>('closed');
@@ -40,6 +55,7 @@ export function CaptureCard({ slug, businessName, scanId }: { slug: string; busi
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedMessage, setSavedMessage] = useState<string>('');
+  const [savedOffer, setSavedOffer] = useState<{ code: string; percent: number } | null>(null);
   const [removePhone, setRemovePhone] = useState('');
   const [removedMessage, setRemovedMessage] = useState<string>('');
 
@@ -95,20 +111,18 @@ export function CaptureCard({ slug, businessName, scanId }: { slug: string; busi
     // Checked here as well as with the inputs' `required`, because a WebView can submit a form
     // without running the browser's own validation. The server refuses these too; this is the
     // message the customer reads first.
-    const digits = phone.replace(/\D/g, '');
-    const national = digits.length === 12 && digits.startsWith('91') ? digits.slice(2) : digits;
     if (fullName.trim().length < 2) {
       setError('Enter a name of at least 2 characters.');
       return;
     }
-    if (!/^[6-9]\d{9}$/.test(national)) {
+    if (!nationalMobile(phone)) {
       setError('Enter a 10-digit Indian mobile number.');
       return;
     }
     setBusy(true);
     setError(null);
     try {
-      const res = await api.post<{ message: string }>('/api/public/customers', {
+      const res = await api.post<{ message: string; offer?: { code: string; percent: number } | null }>('/api/public/customers', {
         slug,
         fullName,
         phone,
@@ -118,6 +132,7 @@ export function CaptureCard({ slug, businessName, scanId }: { slug: string; busi
         scanId,
       });
       setSavedMessage(res.message);
+      setSavedOffer(res.offer ?? null);
       setMode('saved');
       // The number stays for the removal link on the saved screen; the tick does not survive.
       setConsent({ whatsapp: false, sms: false });
@@ -149,6 +164,17 @@ export function CaptureCard({ slug, businessName, scanId }: { slug: string; busi
         <div className="rounded-2xl border border-success/25 bg-success/5 p-5">
           <p className="font-display text-lg">Thank you.</p>
           <p className="mt-1 text-sm text-ink/70">{savedMessage}</p>
+          {savedOffer?.code ? (
+            <div className="mt-4 rounded-xl border border-dashed border-[#8a6d2f]/40 bg-white px-4 py-3 text-center">
+              <p className="text-[0.68rem] uppercase tracking-[0.14em] text-muted">
+                Your code · {savedOffer.percent}% off
+              </p>
+              <p className="mt-1 font-mono text-2xl tracking-[0.22em] text-ink">{savedOffer.code}</p>
+              <p className="mt-1 text-xs text-muted">
+                Show it at {businessName}. It is yours alone.
+              </p>
+            </div>
+          ) : null}
           <p className="mt-2 text-xs text-muted">
             If you ticked a box, {businessName} can message you about offers. You can ask them to remove your details at any time.
           </p>
@@ -235,8 +261,12 @@ export function CaptureCard({ slug, businessName, scanId }: { slug: string; busi
             </svg>
           </span>
           <span className="flex-1">
-            <span className="block text-[0.95rem] font-medium">Get offers from {businessName}</span>
-            <span className="mt-0.5 block text-xs text-muted">Leave your number. Takes ten seconds.</span>
+            <span className="block text-[0.95rem] font-medium">
+              {offer ? offer.headline : `Get offers from ${businessName}`}
+            </span>
+            <span className="mt-0.5 block text-xs text-muted">
+              {offer ? 'New sign-ups get this. Takes ten seconds.' : 'Leave your number. Takes ten seconds.'}
+            </span>
           </span>
           <span className="text-muted">{mode === 'form' ? '−' : '+'}</span>
         </button>
@@ -297,6 +327,12 @@ export function CaptureCard({ slug, businessName, scanId }: { slug: string; busi
                     <p className="mt-1 text-xs text-muted">Day and month only. No year, so no age.</p>
                   </div>
                 </div>
+
+                {offer ? (
+                  <p className="mt-4 rounded-xl border border-champagne/50 bg-champagne/10 px-4 py-3 text-xs text-ink/75">
+                    {offer.note}
+                  </p>
+                ) : null}
 
                 <div className="mt-5 rounded-xl border border-hairline bg-cream/60 p-4">
                   <p className="text-xs font-medium uppercase tracking-[0.12em] text-muted">Messages</p>

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import express, { type Express } from 'express';
 import cookieParser from 'cookie-parser';
+import { compression } from './lib/compress';
 import { env } from './env';
 import type { Db } from './db';
 import { attachUser } from './lib/auth';
@@ -44,6 +45,9 @@ export function createApp(db: Db): Express {
     }
     next();
   });
+
+  // Before everything that writes a body, so the JSON API and the static files both get it.
+  app.use(compression());
 
   app.use(cookieParser());
   app.use(express.json({ limit: '2mb' }));

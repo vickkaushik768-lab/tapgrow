@@ -25,6 +25,8 @@ interface Customer {
   marketingEligible: boolean;
   unsubscribed: boolean;
   unsubscribedAt: string | null;
+  offerCode: string | null;
+  offerPercent: number | null;
   consentVersion: string | null;
   consentAt: string | null;
   source: string;
@@ -135,7 +137,7 @@ export default function AdminCustomers() {
             <option key={b.id} value={b.id}>{b.name}</option>
           ))}
         </Select>
-        <Input aria-label="Search" placeholder="Search name or number" value={q} onChange={(e) => filterChanged(setQ)(e.target.value)} />
+        <Input aria-label="Search" placeholder="Search name, number or code" value={q} onChange={(e) => filterChanged(setQ)(e.target.value)} />
         <Select aria-label="Consent" value={consent} onChange={(e) => filterChanged(setConsent)(e.target.value)}>
           <option value="all">Any consent</option>
           <option value="whatsapp">WhatsApp consented</option>
@@ -191,10 +193,10 @@ export default function AdminCustomers() {
           </div>
 
           <div className="hidden overflow-x-auto sm:block">
-            <table className="table-base min-w-[880px]">
+            <table className="table-base min-w-[960px]">
               <thead>
                 <tr>
-                  <th>Name</th><th>Mobile</th><th>Birthday</th><th>WhatsApp</th><th>SMS</th>
+                  <th>Name</th><th>Mobile</th><th>Birthday</th><th>Offer code</th><th>WhatsApp</th><th>SMS</th>
                   <th>Eligible</th><th>Consent</th><th>Captured</th><th />
                 </tr>
               </thead>
@@ -208,6 +210,10 @@ export default function AdminCustomers() {
                     </td>
                     <td className="font-mono text-xs">{c.phone}</td>
                     <td className="text-xs">{c.birthDay && c.birthMonth ? `${c.birthDay}/${c.birthMonth}` : '—'}</td>
+                    <td>
+                      {c.offerCode ? <span className="font-mono text-xs tracking-[0.16em]">{c.offerCode}</span> : <span className="text-xs text-muted">—</span>}
+                      {c.offerCode && c.offerPercent ? <span className="ml-1 text-[0.62rem] text-muted">{c.offerPercent}%</span> : null}
+                    </td>
                     <td>{c.whatsappConsent ? <Badge tone="verified">yes</Badge> : <span className="text-xs text-muted">no</span>}</td>
                     <td>{c.smsConsent ? <Badge tone="verified">yes</Badge> : <span className="text-xs text-muted">no</span>}</td>
                     <td>{c.unsubscribed ? <Badge tone="rejected">removed</Badge> : c.marketingEligible ? <Badge tone="active">eligible</Badge> : <Badge tone="none">not eligible</Badge>}</td>

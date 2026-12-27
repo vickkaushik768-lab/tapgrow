@@ -25,6 +25,8 @@ interface Customer {
   marketingEligible: boolean;
   unsubscribed: boolean;
   unsubscribedAt: string | null;
+  offerCode: string | null;
+  offerPercent: number | null;
   consentVersion: string | null;
   consentAt: string | null;
   captures: number;
@@ -114,10 +116,10 @@ export default function CustomersPage() {
       ) : null}
 
       <Card>
-        <CardHeader title="Your list" subtitle="Search, filter, and check what each person agreed to." />
+        <CardHeader title="Your list" subtitle="Search by name, number or the code a customer shows at the counter, and check what each person agreed to." />
         <div className="px-5 pb-5 sm:px-6">
           <div className="mb-4 grid gap-2 sm:grid-cols-3">
-            <Input aria-label="Search" placeholder="Search name or number" value={q} onChange={(e) => change(setQ)(e.target.value)} />
+            <Input aria-label="Search" placeholder="Search name, number or code" value={q} onChange={(e) => change(setQ)(e.target.value)} />
             <Select aria-label="Consent" value={consent} onChange={(e) => change(setConsent)(e.target.value)}>
               <option value="all">Any consent</option>
               <option value="whatsapp">WhatsApp consented</option>
@@ -161,6 +163,7 @@ export default function CustomersPage() {
                       <span>WhatsApp {c.whatsappConsent ? 'yes' : 'no'}</span>
                       <span>SMS {c.smsConsent ? 'yes' : 'no'}</span>
                       {c.birthDay && c.birthMonth ? <span>Birthday {c.birthDay}/{c.birthMonth}</span> : null}
+                      {c.offerCode ? <span>Code <span className="font-mono tracking-wider text-ink/70">{c.offerCode}</span>{c.offerPercent ? ` (${c.offerPercent}%)` : ''}</span> : null}
                       <span>{formatDate(c.createdAt)}</span>
                     </div>
                   </div>
@@ -170,7 +173,7 @@ export default function CustomersPage() {
               <div className="hidden overflow-x-auto sm:block">
                 <table className="table-base min-w-[720px]">
                   <thead>
-                    <tr><th>Name</th><th>Mobile</th><th>Birthday</th><th>WhatsApp</th><th>SMS</th><th>Status</th><th>Added</th></tr>
+                    <tr><th>Name</th><th>Mobile</th><th>Birthday</th><th>Offer code</th><th>WhatsApp</th><th>SMS</th><th>Status</th><th>Added</th></tr>
                   </thead>
                   <tbody>
                     {data.customers.map((c) => (
@@ -178,6 +181,14 @@ export default function CustomersPage() {
                         <td className="font-medium">{c.fullName}{c.captures > 1 ? <span className="ml-2 text-[0.65rem] text-muted">×{c.captures}</span> : null}</td>
                         <td className="font-mono text-xs">{c.phone}</td>
                         <td className="text-xs">{c.birthDay && c.birthMonth ? `${c.birthDay}/${c.birthMonth}` : '—'}</td>
+                        <td>
+                          {c.offerCode ? (
+                            <span className="font-mono text-sm tracking-[0.18em]">{c.offerCode}</span>
+                          ) : (
+                            <span className="text-xs text-muted">—</span>
+                          )}
+                          {c.offerCode && c.offerPercent ? <span className="ml-1 text-[0.65rem] text-muted">{c.offerPercent}%</span> : null}
+                        </td>
                         <td>{c.whatsappConsent ? <Badge tone="verified">yes</Badge> : <span className="text-xs text-muted">no</span>}</td>
                         <td>{c.smsConsent ? <Badge tone="verified">yes</Badge> : <span className="text-xs text-muted">no</span>}</td>
                         <td>{c.unsubscribed ? <Badge tone="rejected">asked to stop</Badge> : c.marketingEligible ? <Badge tone="active">can be messaged</Badge> : <Badge tone="none">no consent</Badge>}</td>

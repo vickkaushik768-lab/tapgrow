@@ -5,6 +5,10 @@ import {
   CONSENT_CHANNELS, CONSENT_NOTICE, CONSENT_POLICY_VERSION, WITHDRAWAL_NOTICE, WITHDRAWAL_POLICY_VERSION,
   consentCopy, consentHash, withdrawalHash, type ConsentChannel,
 } from './consent';
+import { issueOfferCode, type CaptureOffer } from './offers';
+import { normalizeIndianMobile } from '../../../shared/phone';
+
+export { normalizeIndianMobile };
 
 /**
  * Customer capture for the public QR page.
@@ -19,15 +23,6 @@ import {
  */
 
 /** A 10-digit Indian mobile number, in any of the shapes people type, becomes +91XXXXXXXXXX. */
-export function normalizeIndianMobile(raw: string): string | null {
-  const digits = String(raw ?? '').replace(/\D/g, '');
-  let national = '';
-  if (digits.length === 12 && digits.startsWith('91')) national = digits.slice(2);
-  else if (digits.length === 11 && digits.startsWith('0')) national = digits.slice(1);
-  else if (digits.length === 10) national = digits;
-  if (!/^[6-9]\d{9}$/.test(national)) return null;
-  return `+91${national}`;
-}
 
 const DAYS_IN_MONTH: Record<number, number> = {
   1: 31, 2: 29, 3: 31, 4: 30, 5: 31, 6: 30, 7: 31, 8: 31, 9: 30, 10: 31, 11: 30, 12: 31,
@@ -53,6 +48,8 @@ export interface CaptureInput {
   birthMonth: unknown;
   birthDay: unknown;
   consent: Partial<Record<ConsentChannel, boolean>>;
+  /** The offer live at this moment, copied onto the evidence so a later change cannot rewrite it. */
+  offer?: CaptureOffer | null;
   ipHash: string | null;
   userAgent: string | null;
 }
@@ -62,6 +59,11 @@ export interface CaptureResult {
   created: boolean;
   marketingEligible: boolean;
   channels: ConsentChannel[];
+  /**
+   * Present when a capture offer was live: the code and the percent it carries. Nothing here says
+   * whether this number was seen before - the percent is simply the one their code holds.
+   */
+  offer?: { code: string; percent: number } | null;
   /** Internal only. Never returned to the caller: it would tell a stranger who opted out. */
   blocked: boolean;
 }
@@ -79,19 +81,22 @@ function recordConsent(
     channel: ConsentChannel;
     granted: boolean;
     source: string;
+    offer?: CaptureOffer | null;
     ipHash: string | null;
     userAgent: string | null;
   },
 ): void {
   const copy = consentCopy(input.channel);
+  const offerText = input.offer?.text ?? '';
   db.run(
     `INSERT INTO customer_consents
        (id, customer_id, business_id, channel, granted, policy_version, policy_text, notice_text, policy_hash,
-        source, ip_hash, user_agent, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        offer_text, offer_percent, source, ip_hash, user_agent, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       uuid(), input.customerId, input.businessId, input.channel, input.granted ? 1 : 0,
-      CONSENT_POLICY_VERSION, copy.text, CONSENT_NOTICE, consentHash(copy.text, CONSENT_NOTICE),
+      CONSENT_POLICY_VERSION, copy.text, CONSENT_NOTICE, consentHash(copy.text, CONSENT_NOTICE, offerText),
+      offerText, input.offer?.percent ?? null,
       input.source, input.ipHash, (input.userAgent || '').slice(0, 300), nowIso(),
     ],
   );
@@ -153,6 +158,7 @@ export function captureCustomer(db: Db, input: CaptureInput): CaptureResult {
         // flags already hold at zero; this keeps the evidence from claiming the opposite.
         granted: !blocked && wanted.includes(channel),
         source: 'qr_page',
+        offer: input.offer ?? null,
         ipHash: input.ipHash,
         userAgent: input.userAgent,
       });
@@ -179,11 +185,23 @@ export function captureCustomer(db: Db, input: CaptureInput): CaptureResult {
       ],
     );
 
+    // An offer code is issued whether the customer is new, returning or removed, so the answer
+    // cannot be used to tell those apart. A removed customer keeps the code they already had, and
+    // the response says nothing about which of those this was.
+    const offer = input.offer
+      ? issueOfferCode(db, {
+          businessId: input.businessId,
+          customerId: existing.id as string,
+          percent: input.offer.percent,
+        })
+      : null;
+
     return {
       customerId: existing.id as string,
       created,
       marketingEligible: eligibleFrom(whatsapp, sms, existing.unsubscribed_at),
       channels: wanted,
+      offer,
       blocked,
     };
   });
@@ -271,8 +289,8 @@ function whereClause(filter: CustomerListFilter): { sql: string; params: unknown
     params.push(filter.businessId);
   }
   if (filter.q) {
-    where.push('(c.full_name LIKE ? OR c.phone_e164 LIKE ?)');
-    params.push(`%${filter.q}%`, `%${filter.q}%`);
+    where.push('(c.full_name LIKE ? OR c.phone_e164 LIKE ? OR c.offer_code LIKE ?)');
+    params.push(`%${filter.q}%`, `%${filter.q}%`, `%${String(filter.q).toUpperCase()}%`);
   }
   if (filter.consent === 'whatsapp') where.push('c.whatsapp_marketing_consent = 1 AND c.unsubscribed_at IS NULL');
   if (filter.consent === 'sms') where.push('c.sms_marketing_consent = 1 AND c.unsubscribed_at IS NULL');
@@ -315,6 +333,8 @@ export function mapCustomer(row: Row) {
     marketingEligible: Number(row.marketing_eligible) === 1,
     unsubscribed: Boolean(row.unsubscribed_at),
     unsubscribedAt: row.unsubscribed_at ?? null,
+    offerCode: row.offer_code ?? null,
+    offerPercent: row.offer_percent === null || row.offer_percent === undefined ? null : Number(row.offer_percent),
     consentVersion: row.consent_version ?? null,
     consentAt: row.consent_at ?? null,
     source: row.source,
@@ -413,6 +433,7 @@ export function customersCsv(db: Db, businessId?: string): string {
     'Business', 'Customer ID', 'Name', 'Mobile', 'Birthday',
     'WhatsApp consent', 'WhatsApp consent at', 'WhatsApp version', 'WhatsApp wording', 'WhatsApp wording hash',
     'SMS consent', 'SMS consent at', 'SMS version', 'SMS wording', 'SMS wording hash',
+    'Offer code', 'Code percent', 'Offer wording they were shown',
     'Optional notice', 'Marketing eligible', 'Removed', 'Removed at', 'Source', 'First captured',
   ];
   const lines = [header.join(',')];
@@ -427,6 +448,8 @@ export function customersCsv(db: Db, businessId?: string): string {
         csvCell(whatsapp?.created_at), csvCell(whatsapp?.policy_version), csvCell(whatsapp?.policy_text), csvCell(whatsapp?.policy_hash),
         csvCell(sms ? (Number(sms.granted) === 1 ? 'yes' : 'no') : 'not asked'),
         csvCell(sms?.created_at), csvCell(sms?.policy_version), csvCell(sms?.policy_text), csvCell(sms?.policy_hash),
+        csvCell(row.offer_code), csvCell(row.offer_percent),
+        csvCell(whatsapp?.offer_text || sms?.offer_text || ''),
         csvCell(whatsapp?.notice_text || sms?.notice_text || ''),
         csvCell(Number(row.marketing_eligible) === 1 ? 'yes' : 'no'),
         csvCell(row.unsubscribed_at ? 'yes' : 'no'), csvCell(row.unsubscribed_at),

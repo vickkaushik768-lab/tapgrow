@@ -128,6 +128,8 @@ export function updateBusiness(db: Db, businessId: string, patch: Record<string,
     'name', 'category', 'description', 'logo_url', 'address', 'phone', 'website_url', 'instagram_url',
     'facebook_url', 'youtube_url', 'whatsapp_number', 'google_review_url', 'menu_url',
     'cover_image_url', 'opening_hours', 'maps_url',
+    // Set from its own endpoint, but still through this function so updated_at moves with it.
+    'capture_offer_enabled', 'capture_offer_percent',
   ];
   const sets: string[] = [];
   const params: unknown[] = [];

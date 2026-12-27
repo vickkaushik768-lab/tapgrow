@@ -19,6 +19,7 @@ import { storageStatus } from '../services/storage';
 import { visitorHash } from '../lib/privacy';
 import { recordReferralVisit } from '../services/referral';
 import { listMenuImages } from '../services/menu';
+import { offerCard, readOffer } from '../services/offers';
 
 function landingPayload(db: Db, businessId: string, isDemo: boolean) {
   const business = db.get('SELECT * FROM businesses WHERE id = ?', [businessId])!;
@@ -47,6 +48,12 @@ function landingPayload(db: Db, businessId: string, isDemo: boolean) {
     menuImages: listMenuImages(db, businessId),
     mapsUrl: mapsLink(business.address as string, business.maps_url as string),
     openingHours: business.opening_hours ? JSON.parse(business.opening_hours as string) : null,
+    // Null when the owner has the offer switched off, which is the default: the card then renders
+    // exactly as it did before offers existed.
+    captureOffer: (() => {
+      const offer = readOffer(business);
+      return offer ? offerCard(offer) : null;
+    })(),
     feedbackEnabled: true,
     published: page ? Number(page.published) === 1 : false,
   };
@@ -210,7 +217,10 @@ export function publicRouter(db: Db): Router {
 
     const page = db.get('SELECT business_id, published FROM landing_pages WHERE slug = ?', [input.slug]);
     if (!page) throw notFound('That page does not exist.');
-    const business = db.get('SELECT id, status, is_demo FROM businesses WHERE id = ?', [page.business_id]);
+    const business = db.get(
+      'SELECT id, status, is_demo, name, capture_offer_enabled, capture_offer_percent FROM businesses WHERE id = ?',
+      [page.business_id],
+    );
     if (!business || business.status === 'suspended') throw notFound('That page is not available.');
     if (Number(business.is_demo) === 1) throw notFound('That page is a sample and does not collect customer details.');
     if (Number(page.published) !== 1 && Number(business.is_demo) !== 1) throw notFound('That page is not published yet.');
@@ -234,6 +244,8 @@ export function publicRouter(db: Db): Router {
       birthMonth: input.birthMonth ?? null,
       birthDay: input.birthDay ?? null,
       consent: { whatsapp: input.consent?.whatsapp === true, sms: input.consent?.sms === true },
+      // The offer live right now, copied into the evidence rows by captureCustomer.
+      offer: readOffer(business),
       ipHash: caller,
       userAgent: String(req.headers['user-agent'] || ''),
     });
@@ -246,6 +258,9 @@ export function publicRouter(db: Db): Router {
     // or for one that opted out, would let a stranger probe a business's list by trying numbers.
     res.status(201).json({
       customer: { id: result.customerId },
+      // The code the customer shows at the counter. Issued to everyone the same way, so it says
+      // nothing about whether this number was already on the list.
+      offer: result.offer ?? null,
       message: 'Saved. Your details are with this business.',
     });
   }));

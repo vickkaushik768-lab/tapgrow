@@ -23,6 +23,7 @@ import {
   addMenuImage, decodeImageDataUrl, deleteMenuImage, findMenuImage, listMenuImages, reorderMenuImages,
 } from '../services/menu';
 import { customerStats, listCustomers, listWithdrawals } from '../services/customers';
+import { offerWording, parsePercent, readSettings } from '../services/offers';
 import { getStorage, storageStatus } from '../services/storage';
 import { resolveUpiPayeeName, resolveUpiVpa } from '../services/payments/upi';
 import { notify, notifyAdmins } from '../services/notifications';
@@ -80,6 +81,12 @@ export function businessRouter(db: Db): Router {
       })),
       entitlement,
       menuImages,
+      // Owner-set reason to leave a number. Off by default, and off is what every business had
+      // before this existed.
+      captureOffer: {
+        ...readSettings(business),
+        preview: offerWording(business.name as string, readSettings(business).percent).text,
+      },
       cardOrder: order
         ? {
             id: order.id, status: order.status, createdAt: order.created_at, trackingCarrier: order.tracking_carrier,
@@ -140,6 +147,37 @@ export function businessRouter(db: Db): Router {
       entityId: req.params.businessId, businessId: req.params.businessId, metadata: { fields: Object.keys(mapped) },
     });
     res.json(detail(req.params.businessId));
+  }));
+
+  /**
+   * The discount a customer gets for leaving their number. Its own endpoint rather than a field on
+   * the business form, because it is the one setting a reviewer will want to see change on its own,
+   * and because the percent has to be validated rather than passed through as text.
+   */
+  router.patch('/:businessId/capture-offer', requireBusiness(db), entitled, asyncHandler((req, res) => {
+    const input = z
+      .object({ enabled: z.boolean(), percent: z.number().int().optional().nullable() })
+      .parse(req.body);
+    const business = db.get('SELECT * FROM businesses WHERE id = ?', [req.params.businessId])!;
+    const current = readSettings(business);
+    const percent = input.percent === undefined || input.percent === null
+      ? current.percent
+      : parsePercent(input.percent);
+    updateBusiness(db, req.params.businessId, {
+      capture_offer_enabled: input.enabled ? 1 : 0,
+      capture_offer_percent: percent,
+    });
+    audit(db, {
+      actorId: req.user!.id, actorEmail: req.user!.email, action: 'business.capture_offer_updated',
+      entityType: 'business', entityId: req.params.businessId, businessId: req.params.businessId,
+      metadata: { enabled: input.enabled, percent },
+    });
+    res.json({
+      captureOffer: {
+        ...readSettings(db.get('SELECT * FROM businesses WHERE id = ?', [req.params.businessId])),
+        preview: offerWording(business.name as string, percent).text,
+      },
+    });
   }));
 
   router.post('/:businessId/publish', requireBusiness(db), entitled, asyncHandler((req, res) => {

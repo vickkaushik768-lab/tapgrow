@@ -199,3 +199,35 @@ birthday storage, a stray scan id, unpublished and sample pages, atomic rollback
 the transaction primitive, the withdrawal path end to end including the admin restore, admin
 authorisation for owners as well as anonymous callers, paging, filters, and the export's per-channel
 evidence, formula guard and audit row. All numbers are fictional.
+
+## The capture offer
+
+The owner can attach a discount to leaving a number, because a list nobody joins is worth nothing.
+It is off until they turn it on, and a business with no offer is untouched by any of this: no badge,
+no copy, no code, and exactly the consent hashes it produced before the feature existed.
+
+- **Set by the owner** in My digital page, on its own endpoint (`PATCH /api/businesses/:id/capture-offer`)
+  rather than as a field on the business form, so the percent is validated (whole numbers, 5 to 90,
+  default 20) instead of passed through as text. The response carries the server's own wording, so the
+  owner reads what the customer will read.
+- **On the public card**, above the form, as the card's own headline: "20% off your next order", built
+  from the percent so the two cannot disagree. The form says plainly that the two message boxes are
+  optional and that ticking one does not change the discount.
+- **The discount is not the price of consent.** A customer who ticks nothing still gets a code, and
+  the code is issued the same way whether the number is new, returning or removed, so the answer
+  cannot be used to probe a list.
+- **The code** is six characters from an alphabet without O/0, I/1, S/5, B/8 or Z/2, because it gets
+  read out loud at a counter. It is derived with HMAC-SHA256 over the session secret, the business id
+  and the customer id, so nothing about the phone number survives into it, it is stable for that
+  customer, and it differs between businesses. It is stored on the customer row, unique per business,
+  and searchable from the owner's Customers list (and the admin list) by the code itself.
+- **Frozen evidence.** The offer text and percent are copied onto every consent evidence row of the
+  capture, and the offer text joins the policy hash only when there is one. Changing the percent later
+  does not rewrite what an earlier customer was promised: their row, their evidence and their code all
+  keep the offer that was live at their signup. Switching the offer off changes nothing for them
+  either.
+- **In the export**, the CSV gains the code, the percent and the offer wording shown at signup.
+
+`CONSENT_POLICY_VERSION` is deliberately unchanged: the consent wording and notice did not move, so
+bumping it would tell the customer they were asked something new when they were not. The offer is
+evidence of what they were promised, not of what they agreed to.
