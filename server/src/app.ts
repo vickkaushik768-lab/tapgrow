@@ -1,0 +1,97 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import express, { type Express } from 'express';
+import cookieParser from 'cookie-parser';
+import { env } from './env';
+import type { Db } from './db';
+import { attachUser } from './lib/auth';
+import { errorHandler, notFoundHandler } from './lib/http';
+import { rateLimit } from './lib/ratelimit';
+import { AppError } from './lib/errors';
+import { authRouter } from './routes/auth';
+import { businessRouter } from './routes/businesses';
+import { adminRouter } from './routes/admin';
+import { publicRouter, qrResolveHandler } from './routes/public';
+import { uploadRouter } from './routes/uploads';
+import { notificationRouter } from './routes/notifications';
+
+export function createApp(db: Db): Express {
+  const app = express();
+  app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Permissions-Policy', 'geolocation=(), microphone=(), camera=()');
+    res.setHeader(
+      'Content-Security-Policy',
+      [
+        "default-src 'self'",
+        "img-src 'self' data: blob: https:",
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+        "font-src 'self' https://fonts.gstatic.com data:",
+        "script-src 'self'",
+        "connect-src 'self'",
+        "frame-ancestors 'self'",
+        "base-uri 'self'",
+        "form-action 'self'",
+      ].join('; '),
+    );
+    if (env.isProd && env.appUrl.startsWith('https://')) {
+      res.setHeader('Strict-Transport-Security', 'max-age=15552000; includeSubDomains');
+    }
+    next();
+  });
+
+  app.use(cookieParser());
+  app.use(express.json({ limit: '2mb' }));
+
+  // Same-origin check for state-changing requests, alongside SameSite=Lax cookies.
+  app.use('/api', (req, _res, next) => {
+    if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+    const origin = req.headers.origin;
+    if (!origin) return next();
+    try {
+      const allowed = new URL(env.appUrl).origin;
+      const given = new URL(origin).origin;
+      if (given === allowed || (env.nodeEnv !== 'production' && /^http:\/\/localhost(:\d+)?$/.test(given))) return next();
+    } catch {
+      /* fall through */
+    }
+    next(new AppError(403, 'bad_origin', 'Request blocked: origin mismatch.'));
+  });
+
+  app.use('/api', rateLimit());
+  app.use(attachUser(db));
+
+  app.use('/api/auth', authRouter(db));
+  app.use('/api/businesses', businessRouter(db));
+  app.use('/api/admin', adminRouter(db));
+  app.use('/api/public', publicRouter(db));
+  app.use('/api/uploads', uploadRouter());
+  app.use('/api/notifications', notificationRouter(db));
+
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true, service: 'tapgrow', database: db.dialect, time: new Date().toISOString() });
+  });
+
+  app.get('/q/:code', qrResolveHandler(db));
+
+  fs.mkdirSync(env.uploadDir, { recursive: true });
+  app.use('/uploads', express.static(env.uploadDir, { maxAge: '7d', index: false, dotfiles: 'deny' }));
+
+  const webDist = path.resolve(process.cwd(), 'web/dist');
+  if (fs.existsSync(webDist)) {
+    app.use(express.static(webDist, { index: false, maxAge: '1h' }));
+    app.get('*', (req, res, next) => {
+      if (req.path.startsWith('/api/') || req.path.startsWith('/uploads/')) return next();
+      res.sendFile(path.join(webDist, 'index.html'));
+    });
+  }
+
+  app.use(notFoundHandler);
+  app.use(errorHandler);
+  return app;
+}

@@ -1,0 +1,89 @@
+import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { BusinessForm, type BusinessFormValues } from '../../components/BusinessForm';
+import { Alert, Badge, Button, Card, CardHeader, Skeleton, useToast } from '../../components/ui';
+import { useBusiness } from '../../components/Layout';
+import { useApiData } from '../../lib/auth';
+import { api, ApiError } from '../../lib/api';
+
+export default function MyPage() {
+  const { current, reload } = useBusiness();
+  const { data, loading, reload: reloadDetail } = useApiData<any>(current ? `/api/businesses/${current.id}` : null, [current?.id]);
+  const [busy, setBusy] = useState(false);
+  const toast = useToast();
+
+  if (!current) return null;
+  if (loading || !data) return <Skeleton className="h-80 w-full" />;
+
+  const b = data.business;
+  const initial: BusinessFormValues = {
+    name: b.name, category: b.category, description: b.description || '', logoUrl: b.logoUrl || '',
+    address: b.address || '', phone: b.phone || '', websiteUrl: b.websiteUrl || '', instagramUrl: b.instagramUrl || '',
+    facebookUrl: b.facebookUrl || '', youtubeUrl: b.youtubeUrl || '', whatsappNumber: b.whatsappNumber || '',
+    googleReviewUrl: b.googleReviewUrl || '', menuUrl: b.menuUrl || '',
+  };
+
+  async function save(values: BusinessFormValues) {
+    const payload = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v === '' ? null : v]));
+    await api.patch(`/api/businesses/${current!.id}`, payload);
+    toast.push('Page updated.', 'success');
+    reloadDetail();
+    await reload();
+  }
+
+  async function togglePublish() {
+    setBusy(true);
+    try {
+      await api.post(`/api/businesses/${current!.id}/publish`, { published: !data.page.published });
+      toast.push(data.page.published ? 'Page unpublished.' : 'Page published.', 'success');
+      reloadDetail();
+      await reload();
+    } catch (err) {
+      toast.push(err instanceof ApiError ? err.message : 'Could not change publication.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="eyebrow">My digital page</p>
+          <h1 className="mt-1 font-display text-3xl">What customers see</h1>
+        </div>
+        <div className="flex items-center gap-2">
+          <Badge tone={data.page.published ? 'active' : 'neutral'}>{data.page.published ? 'published' : 'draft'}</Badge>
+          <a href={`/b/${b.slug}`} target="_blank" rel="noreferrer"><Button variant="secondary" size="sm">Preview</Button></a>
+          <Button size="sm" loading={busy} onClick={togglePublish}>{data.page.published ? 'Unpublish' : 'Publish'}</Button>
+        </div>
+      </div>
+
+      {!data.entitlement.entitled ? (
+        <Alert tone="danger" title="Editing is locked" action={<Link to="/app/subscription"><Button size="sm" variant="danger">Renew</Button></Link>}>
+          {data.entitlement.reason} Your public page stays live where possible.
+        </Alert>
+      ) : null}
+
+      <Card className="p-6 sm:p-8">
+        <BusinessForm initial={initial} submitLabel="Save changes" onSubmit={save} />
+      </Card>
+
+      <Card>
+        <CardHeader title="Destinations on your page" subtitle="Generated from the links above, in the order customers see them." />
+        <div className="divide-y divide-hairline/70">
+          {data.destinations.map((d: any) => (
+            <div key={d.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-sm sm:px-6">
+              <div className="min-w-0">
+                <p className="font-medium">{d.label}</p>
+                <p className="truncate text-xs text-muted">{d.url}</p>
+              </div>
+              <Badge tone={d.enabled ? 'active' : 'neutral'}>{d.enabled ? 'visible' : 'hidden'}</Badge>
+            </div>
+          ))}
+          {data.destinations.length === 0 ? <p className="px-5 py-6 text-sm text-muted">No destinations yet. Add a link above.</p> : null}
+        </div>
+      </Card>
+    </div>
+  );
+}

@@ -1,0 +1,436 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import request from 'supertest';
+import { ADMIN, createBusiness, makeHarness, registerUser, type Harness } from '../helpers';
+
+const PNG_1PX =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8AAAwAB/gEBhLuhAAAAAElFTkSuQmCC';
+
+/** supertest does not buffer binary bodies by default; this reads them as a Buffer. */
+async function binaryGet(agent: any, url: string): Promise<{ status: number; contentType: string; body: Buffer }> {
+  const res = await agent
+    .get(url)
+    .buffer(true)
+    .parse((response: any, cb: any) => {
+      const chunks: Buffer[] = [];
+      response.on('data', (chunk: Buffer) => chunks.push(Buffer.from(chunk)));
+      response.on('end', () => cb(null, Buffer.concat(chunks)));
+    });
+  return { status: res.status, contentType: String(res.headers['content-type'] || ''), body: res.body as Buffer };
+}
+
+let h: Harness;
+beforeEach(() => {
+  h = makeHarness();
+});
+
+describe('public site', () => {
+  it('serves the single plan and a demo page', async () => {
+    const site = await h.agent.get('/api/public/site');
+    expect(site.status).toBe(200);
+    expect(site.body.plan.amountPaise).toBe(99900);
+    expect(site.body.plan.trialDays).toBe(7);
+    const demo = await h.agent.get('/api/public/demo');
+    expect(demo.status).toBe(200);
+    expect(demo.body.business.name).toBe('Royal Cafe');
+    expect(demo.body.destinations.length).toBeGreaterThan(0);
+  });
+});
+
+describe('core customer journey', () => {
+  it('registers, creates a business, starts a trial, publishes, and serves the page', async () => {
+    await registerUser(h.agent, 'owner@example.com');
+    const created = await createBusiness(h.agent);
+    const id = created.business.id as string;
+    expect(created.qr.code).toMatch(/^TG/);
+    expect(created.page.published).toBe(false);
+    expect(created.destinations.map((d: any) => d.kind).sort()).toEqual(['google_review', 'instagram', 'whatsapp']);
+
+    const beforePublish = await h.agent.get(`/api/public/b/${created.page.slug}`);
+    expect(beforePublish.status).toBe(404);
+
+    // Nothing in the dashboard is editable before the trial or a paid month exists.
+    const blocked = await h.agent.patch(`/api/businesses/${id}`).send({ description: 'Nope' });
+    expect(blocked.status).toBe(403);
+    expect(blocked.body.error.code).toBe('subscription_required');
+
+    const trial = await h.agent.post(`/api/businesses/${id}/billing/trial`).send({});
+    expect(trial.status).toBe(201);
+    expect(trial.body.entitlement.status).toBe('trialing');
+    expect(trial.body.entitlement.entitled).toBe(true);
+    expect(trial.body.entitlement.daysLeft).toBe(7);
+
+    const published = await h.agent.post(`/api/businesses/${id}/publish`).send({ published: true });
+    expect(published.status).toBe(200);
+    expect(published.body.page.published).toBe(true);
+
+    const page = await h.agent.get(`/api/public/b/${created.page.slug}`);
+    expect(page.status).toBe(200);
+    expect(page.body.business.name).toBe('Royal Cafe Test');
+    expect(page.body.destinations.length).toBe(3);
+
+    // QR resolves to the right business and records a privacy-safe scan.
+    const scan = await h.agent
+      .get(`/q/${created.qr.code}`)
+      .set('user-agent', 'Mozilla/5.0 (Linux; Android 13; Pixel 7) Mobile')
+      .redirects(0);
+    expect(scan.status).toBe(302);
+    expect(scan.headers.location).toContain(`/b/${created.page.slug}`);
+    const scanId = new URL(scan.headers.location, 'http://localhost').searchParams.get('s');
+    expect(scanId).toBeTruthy();
+
+    const click = await h.agent
+      .post('/api/public/events')
+      .set('user-agent', 'Mozilla/5.0 (Linux; Android 13; Pixel 7) Mobile')
+      .send({ slug: created.page.slug, destinationId: created.destinations[0].id, kind: 'google_review', scanId });
+    expect(click.status).toBe(202);
+
+    const overview = await h.agent.get(`/api/businesses/${id}/overview`);
+    expect(overview.status).toBe(200);
+    expect(overview.body.scans.total).toBe(1);
+    expect(overview.body.clicks.total).toBe(1);
+    expect(overview.body.topDestination.kind).toBe('google_review');
+
+    const analytics = await h.agent.get(`/api/businesses/${id}/analytics?range=7d`);
+    expect(analytics.status).toBe(200);
+    expect(analytics.body.totals.scans).toBe(1);
+    expect(analytics.body.devices[0]).toEqual({ device: 'mobile', count: 2 });
+  });
+
+  it('keeps the QR stable when destinations change', async () => {
+    await registerUser(h.agent, 'stable@example.com');
+    const created = await createBusiness(h.agent, 'Stable Salon');
+    const id = created.business.id;
+    await h.agent.post(`/api/businesses/${id}/billing/trial`).send({});
+    const patched = await h.agent.patch(`/api/businesses/${id}`).send({ instagramUrl: 'https://instagram.com/new-handle' });
+    expect(patched.status).toBe(200);
+    const qr = await h.agent.get(`/api/businesses/${id}/qr`);
+    expect(qr.body.code).toBe(created.qr.code);
+    expect(patched.body.destinations.find((d: any) => d.kind === 'instagram').url).toContain('new-handle');
+  });
+
+  it('downloads PNG, SVG and print-ready PDF for the QR', async () => {
+    await registerUser(h.agent, 'downloads@example.com');
+    const created = await createBusiness(h.agent, 'Download Cafe');
+    const id = created.business.id;
+    const png = await binaryGet(h.agent, `/api/businesses/${id}/qr.png`);
+    expect(png.status).toBe(200);
+    expect(png.contentType).toContain('image/png');
+    expect(png.body.subarray(1, 4).toString()).toBe('PNG');
+    const svg = await binaryGet(h.agent, `/api/businesses/${id}/qr.svg`);
+    expect(svg.body.toString()).toContain('<svg');
+    const pdf = await binaryGet(h.agent, `/api/businesses/${id}/qr.pdf`);
+    expect(pdf.status).toBe(200);
+    expect(pdf.body.subarray(0, 5).toString()).toBe('%PDF-');
+  });
+});
+
+describe('business naming', () => {
+  it('keeps the display name exactly as typed and only suffixes the slug', async () => {
+    await registerUser(h.agent, 'names@example.com');
+    const first = await createBusiness(h.agent, 'Royal Cafe');
+    expect(first.business.name).toBe('Royal Cafe');
+    // A second owner with the same name gets a different slug, never a numbered display name.
+    const other = request.agent(h.app);
+    await registerUser(other as any, 'names-two@example.com');
+    const second = await createBusiness(other as any, 'Royal Cafe');
+    expect(second.business.name).toBe('Royal Cafe');
+    expect(second.business.slug).not.toBe(first.business.slug);
+    expect(second.page.slug).toMatch(/^royal-cafe-\d+$/);
+    expect(second.business.name).not.toMatch(/\d{6,}/);
+  });
+});
+
+describe('tenant isolation', () => {
+  it('never lets one business read or change another', async () => {
+    const a = request.agent(h.app);
+    const b = request.agent(h.app);
+    await registerUser(a as any, 'tenant-a@example.com');
+    await registerUser(b as any, 'tenant-b@example.com');
+    const businessA = await createBusiness(a as any, 'Alpha Cafe');
+
+    for (const call of [
+      b.get(`/api/businesses/${businessA.business.id}`),
+      b.patch(`/api/businesses/${businessA.business.id}`).send({ description: 'hijack' }),
+      b.get(`/api/businesses/${businessA.business.id}/qr`),
+      b.get(`/api/businesses/${businessA.business.id}/analytics`),
+      b.get(`/api/businesses/${businessA.business.id}/billing`),
+    ]) {
+      const res = await call;
+      expect([403, 404]).toContain(res.status);
+    }
+    const list = await b.get('/api/businesses');
+    expect(list.body.businesses).toHaveLength(0);
+  });
+
+  it('gives each business its own trial and its own subscription', async () => {
+    await registerUser(h.agent, 'multi@example.com');
+    const one = await createBusiness(h.agent, 'Business One');
+    const two = await createBusiness(h.agent, 'Business Two');
+    const t1 = await h.agent.post(`/api/businesses/${one.business.id}/billing/trial`).send({});
+    expect(t1.status).toBe(201);
+    const again = await h.agent.post(`/api/businesses/${one.business.id}/billing/trial`).send({});
+    expect(again.status).toBe(409);
+    const billingTwo = await h.agent.get(`/api/businesses/${two.business.id}/billing`);
+    expect(billingTwo.body.entitlement.status).toBe('none');
+    expect(billingTwo.body.entitlement.entitled).toBe(false);
+  });
+
+  it('locks the dashboard when the trial has ended but keeps the public page live', async () => {
+    await registerUser(h.agent, 'expired@example.com');
+    const created = await createBusiness(h.agent, 'Expired Cafe');
+    const id = created.business.id;
+    await h.agent.post(`/api/businesses/${id}/billing/trial`).send({});
+    await h.agent.post(`/api/businesses/${id}/publish`).send({ published: true });
+    h.db.run('UPDATE subscriptions SET trial_ends_at = ? WHERE business_id = ?', ['2020-01-01T00:00:00.000Z', id]);
+
+    const read = await h.agent.get(`/api/businesses/${id}`);
+    expect(read.status).toBe(200);
+    expect(read.body.entitlement.status).toBe('expired');
+    expect(read.body.entitlement.entitled).toBe(false);
+
+    const write = await h.agent.patch(`/api/businesses/${id}`).send({ description: 'blocked' });
+    expect(write.status).toBe(403);
+    expect(write.body.error.code).toBe('subscription_required');
+
+    const page = await h.agent.get(`/api/public/b/${created.page.slug}`);
+    expect(page.status).toBe(200);
+    const scan = await h.agent
+      .get(`/q/${created.qr.code}`)
+      .set('user-agent', 'Mozilla/5.0 (Linux; Android 13; Pixel 7) Mobile')
+      .redirects(0);
+    expect(scan.status).toBe(302);
+  });
+});
+
+describe('UPI payments', () => {
+  it('creates an intent with the live VPA, records it on the payment, and only an admin can verify', async () => {
+    await registerUser(h.agent, 'paying@example.com');
+    const created = await createBusiness(h.agent, 'Paying Cafe');
+    const id = created.business.id;
+    await h.agent.post(`/api/businesses/${id}/billing/trial`).send({});
+
+    const intent = await h.agent.post(`/api/businesses/${id}/billing/intent`).send({});
+    expect(intent.status).toBe(200);
+    expect(intent.body.intent.payload.vpa).toBe('vicky876@fam');
+    expect(intent.body.intent.payload.amount).toBe('999.00');
+    expect(intent.body.intent.payload.note).toContain('TAPGROW');
+    expect(intent.body.intent.qrDataUrl).toContain('data:image/png;base64,');
+
+    const submit = await h.agent.post(`/api/businesses/${id}/billing/payments`).send({
+      upiReference: '412345678901', intentId: intent.body.intent.id,
+    });
+    expect(submit.status).toBe(201);
+    expect(submit.body.payment.status).toBe('submitted');
+    expect(submit.body.payment.upiVpa).toBe('vicky876@fam');
+
+    // A business can never mark itself paid.
+    const billing = await h.agent.get(`/api/businesses/${id}/billing`);
+    expect(billing.body.entitlement.entitled).toBe(true); // still in trial, not because of the claim
+    expect(billing.body.subscription.status).toBe('trialing');
+    const selfVerify = await h.agent.post(`/api/admin/payments/${submit.body.payment.id}/verify`).send({});
+    expect(selfVerify.status).toBe(403);
+
+    // Duplicate reference is refused.
+    const dup = await h.agent.post(`/api/businesses/${id}/billing/payments`).send({ upiReference: '412345678901' });
+    expect(dup.status).toBe(409);
+
+    // Admin verifies and the paid month opens.
+    const admin = request.agent(h.app);
+    const login = await admin.post('/api/auth/login').send(ADMIN);
+    expect(login.status).toBe(200);
+    const pending = await admin.get('/api/admin/payments?status=submitted');
+    expect(pending.body.payments).toHaveLength(1);
+    expect(pending.body.payments[0].upiVpa).toBe('vicky876@fam');
+    const verify = await admin.post(`/api/admin/payments/${submit.body.payment.id}/verify`).send({});
+    expect(verify.status).toBe(200);
+    expect(verify.body.payment.status).toBe('verified');
+    expect(verify.body.payment.invoice_no).toMatch(/^TG\/\d{4}-\d{2}\/\d{4}$/);
+
+    const after = await h.agent.get(`/api/businesses/${id}/billing`);
+    expect(after.body.subscription.status).toBe('active');
+    expect(after.body.entitlement.entitled).toBe(true);
+    expect(after.body.payments[0].upiVpa).toBe('vicky876@fam');
+    expect(after.body.payments[0].invoiceNo).toBe(verify.body.payment.invoice_no);
+
+    const receipt = await binaryGet(h.agent, `/api/businesses/${id}/billing/invoices/${submit.body.payment.id}.pdf`);
+    expect(receipt.status).toBe(200);
+    expect(receipt.body.subarray(0, 5).toString()).toBe('%PDF-');
+
+    const rejectVerified = await admin.post(`/api/admin/payments/${submit.body.payment.id}/reject`).send({ note: 'already verified' });
+    expect(rejectVerified.status).toBe(409);
+  });
+
+  it('changes the receiving VPA without a rebuild and keeps old records truthful', async () => {
+    await registerUser(h.agent, 'swap@example.com');
+    const created = await createBusiness(h.agent, 'Swap Cafe');
+    const id = created.business.id;
+    await h.agent.post(`/api/businesses/${id}/billing/trial`).send({});
+
+    const first = await h.agent.post(`/api/businesses/${id}/billing/intent`).send({});
+    expect(first.body.intent.payload.vpa).toBe('vicky876@fam');
+    await h.agent.post(`/api/businesses/${id}/billing/payments`).send({ upiReference: 'REF000001', intentId: first.body.intent.id });
+
+    const admin = request.agent(h.app);
+    await admin.post('/api/auth/login').send(ADMIN);
+    await admin.put('/api/admin/settings').send({ key: 'upi_vpa', value: 'vicky.alt@okaxis' });
+
+    const second = await h.agent.post(`/api/businesses/${id}/billing/intent`).send({});
+    expect(second.body.intent.payload.vpa).toBe('vicky.alt@okaxis');
+    await h.agent.post(`/api/businesses/${id}/billing/payments`).send({ upiReference: 'REF000002', intentId: second.body.intent.id });
+
+    const billing = await h.agent.get(`/api/businesses/${id}/billing`);
+    const refs = billing.body.payments.map((p: any) => [p.upiReference, p.upiVpa]);
+    expect(refs).toContainEqual(['REF000001', 'vicky876@fam']);
+    expect(refs).toContainEqual(['REF000002', 'vicky.alt@okaxis']);
+    expect(billing.body.upi.payeeName).toBe('TapGrow');
+
+    await admin.put('/api/admin/settings').send({ key: 'upi_vpa', value: 'vicky876@fam' });
+  });
+
+  it('fails loudly when no receiving VPA is configured', async () => {
+    const previous = process.env.UPI_VPA;
+    process.env.UPI_VPA = '';
+    await registerUser(h.agent, 'novpa@example.com');
+    const created = await createBusiness(h.agent, 'No VPA Cafe');
+    const res = await h.agent.post(`/api/businesses/${created.business.id}/billing/intent`).send({});
+    expect(res.status).toBe(503);
+    expect(res.body.error.code).toBe('not_configured');
+    expect(res.body.error.details.missing).toContain('UPI_VPA');
+    process.env.UPI_VPA = previous;
+  });
+});
+
+describe('physical card workflow', () => {
+  it('orders a card, exports artwork and moves through the allowed statuses only', async () => {
+    await registerUser(h.agent, 'card@example.com');
+    const created = await createBusiness(h.agent, 'Card Cafe');
+    const id = created.business.id;
+    await h.agent.post(`/api/businesses/${id}/billing/trial`).send({});
+
+    const badPincode = await h.agent.post(`/api/businesses/${id}/card-orders`).send({
+      recipientName: 'Vicky Kaushal', phone: '9876500123', addressLine1: '12 Boring Road', city: 'Patna', state: 'Bihar', pincode: '12',
+    });
+    expect(badPincode.status).toBe(400);
+
+    const order = await h.agent.post(`/api/businesses/${id}/card-orders`).send({
+      recipientName: 'Vicky Kaushal', phone: '9876500123', addressLine1: '12 Boring Road', city: 'Patna', state: 'Bihar', pincode: '800001',
+    });
+    expect(order.status).toBe(201);
+    expect(order.body.order.status).toBe('pending');
+
+    const duplicate = await h.agent.post(`/api/businesses/${id}/card-orders`).send({
+      recipientName: 'Vicky Kaushal', phone: '9876500123', addressLine1: '12 Boring Road', city: 'Patna', state: 'Bihar', pincode: '800001',
+    });
+    expect(duplicate.status).toBe(409);
+
+    const admin = request.agent(h.app);
+    await admin.post('/api/auth/login').send(ADMIN);
+    const skip = await admin.patch(`/api/admin/card-orders/${order.body.order.id}`).send({ status: 'delivered' });
+    expect(skip.status).toBe(409);
+
+    for (const status of ['confirmed', 'artwork_generated', 'manufacturing', 'quality_check', 'dispatched', 'delivered']) {
+      const res = await admin.patch(`/api/admin/card-orders/${order.body.order.id}`).send({ status });
+      expect(res.status, status).toBe(200);
+    }
+    const artwork = await binaryGet(admin, `/api/admin/card-orders/${order.body.order.id}/artwork.pdf`);
+    expect(artwork.body.subarray(0, 5).toString()).toBe('%PDF-');
+    const exported = await admin.get(`/api/admin/card-orders/${order.body.order.id}/export`);
+    expect(exported.body.productionExport.qrCode).toBe(created.qr.code);
+    expect(exported.body.productionExport.quantity).toBe(1);
+  });
+});
+
+describe('admin panel', () => {
+  it('is closed to ordinary users and open to an administrator', async () => {
+    await registerUser(h.agent, 'notadmin@example.com');
+    const denied = await h.agent.get('/api/admin/stats');
+    expect(denied.status).toBe(403);
+
+    const admin = request.agent(h.app);
+    await admin.post('/api/auth/login').send(ADMIN);
+    const stats = await admin.get('/api/admin/stats');
+    expect(stats.status).toBe(200);
+    expect(stats.body.users).toBeGreaterThanOrEqual(2);
+    expect(stats.body.demoBusinesses).toBe(3);
+    const users = await admin.get('/api/admin/users');
+    expect(users.body.users.some((u: any) => u.role === 'admin')).toBe(true);
+    const logs = await admin.get('/api/admin/audit-logs');
+    expect(logs.body.logs.length).toBeGreaterThan(0);
+    const integrations = await admin.get('/api/admin/integrations');
+    expect(integrations.body.integrations.razorpay.implemented).toBe(false);
+    expect(integrations.body.integrations.payments.configured).toBe(true);
+  });
+
+  it('suspends a business and takes its public page down', async () => {
+    await registerUser(h.agent, 'suspended@example.com');
+    const created = await createBusiness(h.agent, 'Suspended Cafe');
+    const id = created.business.id;
+    await h.agent.post(`/api/businesses/${id}/billing/trial`).send({});
+    await h.agent.post(`/api/businesses/${id}/publish`).send({ published: true });
+
+    const admin = request.agent(h.app);
+    await admin.post('/api/auth/login').send(ADMIN);
+    const suspend = await admin.post(`/api/admin/businesses/${id}/suspend`).send({});
+    expect(suspend.status).toBe(200);
+
+    const page = await h.agent.get(`/api/public/b/${created.page.slug}`);
+    expect(page.status).toBe(404);
+    const blocked = await h.agent.patch(`/api/businesses/${id}`).send({ description: 'x' });
+    expect(blocked.status).toBe(403);
+
+    await admin.post(`/api/admin/businesses/${id}/reinstate`).send({});
+    const back = await h.agent.get(`/api/public/b/${created.page.slug}`);
+    expect(back.status).toBe(200);
+  });
+});
+
+describe('auth', () => {
+  it('rejects weak passwords and duplicate emails', async () => {
+    const weak = await h.agent.post('/api/auth/register').send({ email: 'weak@example.com', password: 'short', fullName: 'Weak One' });
+    expect(weak.status).toBe(400);
+    await registerUser(h.agent, 'dup@example.com');
+    const dup = await request(h.app).post('/api/auth/register').send({ email: 'dup@example.com', password: 'Sunrise-Pass-2026', fullName: 'Dup' });
+    expect(dup.status).toBe(409);
+  });
+
+  it('runs the password reset flow and revokes old sessions', async () => {
+    await registerUser(h.agent, 'reset@example.com');
+    const req = await request(h.app).post('/api/auth/password-reset/request').send({ email: 'reset@example.com' });
+    expect(req.status).toBe(200);
+    const mail = h.db.get("SELECT body FROM email_outbox WHERE kind = 'password_reset' ORDER BY created_at DESC LIMIT 1");
+    const token = /token=([A-Za-z0-9_-]+)/.exec(mail!.body as string)![1];
+    const confirm = await request(h.app).post('/api/auth/password-reset/confirm').send({ token, password: 'New-Sunrise-2026' });
+    expect(confirm.status).toBe(200);
+    const oldLogin = await request(h.app).post('/api/auth/login').send({ email: 'reset@example.com', password: 'Sunrise-Pass-2026' });
+    expect(oldLogin.status).toBe(401);
+    const newLogin = await request(h.app).post('/api/auth/login').send({ email: 'reset@example.com', password: 'New-Sunrise-2026' });
+    expect(newLogin.status).toBe(200);
+    const reused = await request(h.app).post('/api/auth/password-reset/confirm').send({ token, password: 'Another-Pass-2026' });
+    expect(reused.status).toBe(400);
+  });
+
+  it('verifies an email from the token in the outbox', async () => {
+    await registerUser(h.agent, 'verify@example.com');
+    const me = await h.agent.get('/api/auth/me');
+    expect(me.body.user.emailVerified).toBe(false);
+    const mail = h.db.get("SELECT body FROM email_outbox WHERE kind = 'verify_email' AND to_email = 'verify@example.com' ORDER BY created_at DESC LIMIT 1");
+    const token = /token=([A-Za-z0-9_-]+)/.exec(mail!.body as string)![1];
+    const res = await request(h.app).post('/api/auth/verify-email').send({ token });
+    expect(res.status).toBe(200);
+    const after = await h.agent.get('/api/auth/me');
+    expect(after.body.user.emailVerified).toBe(true);
+  });
+});
+
+describe('uploads', () => {
+  it('accepts a real PNG and rejects SVG', async () => {
+    await registerUser(h.agent, 'logo@example.com');
+    const svg = await h.agent.post('/api/uploads/logo').send({ dataUrl: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=' });
+    expect(svg.status).toBe(400);
+    const png = await h.agent.post('/api/uploads/logo').send({ dataUrl: `data:image/png;base64,${PNG_1PX}` });
+    expect(png.status).toBe(201);
+    expect(png.body.url).toMatch(/^\/uploads\/.+\.png$/);
+    const served = await h.agent.get(png.body.url);
+    expect(served.status).toBe(200);
+  });
+});

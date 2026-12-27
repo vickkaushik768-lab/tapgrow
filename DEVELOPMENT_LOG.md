@@ -1,0 +1,42 @@
+# Development log
+
+## 27 December 2026 — build run 1
+
+**Brief:** Vicky's TapGrow brief (pasted 10:54 IST), one product at ₹999/month with a 7-day trial, one QR + page + dashboard + subscription per business, one physical card, super admin, build-test-fix loop.
+
+**Payment change (10:55–10:58 IST):** Razorpay replaced with UPI to his Google Pay account. Then, at 10:58, the UPI ID `vicky876@fam` was supplied with two extra requirements: every payment record must show the UPI ID it was collected to, and every receipt must state it. Both are in: `payments.upi_vpa`, `payment_intents.upi_vpa`, and the receipt row "Paid to (UPI ID)".
+
+### Phase order as built
+
+| Phase | What was built | State |
+| --- | --- | --- |
+| 1 | Project, design system, public site, auth | Done, tested |
+| 2 | Business onboarding, multi-business, memberships | Done, tested |
+| 3 | QR engine: unique code, dynamic resolution, PNG/SVG/PDF | Done, tested |
+| 4 | Public landing pages, click tracking | Done, tested |
+| 5 | Dashboard, analytics from events | Done, tested |
+| 6 | Subscription: trial, UPI intent, reference, admin verification, receipts | Done, tested at API and browser level; not tested against a live UPI app |
+| 7 | Physical card order, artwork, production export, fulfilment statuses | Done, tested |
+| 8 | Super admin | Done, tested |
+| 9 | Security: tenant guards, RLS policies, validation, rate limits, headers, audit log | Done; RLS unexecuted |
+| 10 | End-to-end run, readiness report | Done |
+
+### Decisions worth knowing
+
+- **Dual-mode data layer.** SQLite for a runnable product and fast tests; Postgres/Supabase migration written for production. Same SQL shape (`?` placeholders rewritten for `pg`), ISO timestamps as text, money as integer paise.
+- **Payments are an interface.** `PaymentProvider` with `UpiProvider` (implemented) and `RazorpayProvider` (stub that throws). Subscription, invoice and notification code never mentions a provider.
+- **The UPI ID is read per request**: `platform_settings.upi_vpa` (editable in Admin → Settings) then `process.env.UPI_VPA`. Changing it needs no rebuild and no code change. Each payment keeps the ID it was actually paid to.
+- **No client-side payment state.** A business submits a reference; only an administrator verifying it (or recording a manual payment) opens a paid month.
+- **Analytics never estimated.** Every figure is `COUNT(*)` over `scan_events` / `click_events` for that business. The three demo businesses are flagged `is_demo` and labelled as samples on the public demo page.
+- **QR is permanent by construction.** The code is a random 11-character identifier stored once; destinations change, the code never does.
+
+### Bugs found and fixed during the loop
+
+1. Entitlement middleware threw a plain `Error`, so an expired trial returned 500 instead of 403 `subscription_required`. Fixed with a typed `AppError`.
+2. `Field` labels were not associated with inputs (no `id`), so every form was unlabelled for screen readers and for automated tests. Fixed by generating an id and cloning it onto the control.
+3. Onboarding left the user on the trial step after the trial had started. Now navigates to the dashboard.
+4. Binary downloads (PNG/SVG/PDF) were unreadable in tests until the response was buffered; that was a test-harness gap, not a product bug, but it hid a real risk of shipping broken downloads.
+
+### Time spent
+
+One autonomous run: environment inspection, schema, API, services, UI, tests, docs. No deployment, no purchase, no account created in the owner's name.

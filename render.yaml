@@ -1,0 +1,33 @@
+# Render blueprint. Free plan, no card. SQLite lives on the ephemeral disk, so the
+# app re-migrates and re-seeds on every boot: fine for a demo link, not for real data.
+services:
+  - type: web
+    name: tapgrow
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 8787
+      - key: APP_URL
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: UPI_VPA
+        sync: false
+      - key: UPI_PAYEE_NAME
+        value: TapGrow
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: SEED_DEMO
+        value: true
+      - key: RATE_LIMIT_MAX
+        value: 240
+      - key: AUTH_RATE_LIMIT_MAX
+        value: 30
