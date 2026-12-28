@@ -6,7 +6,7 @@ credentials. Everything the phone shows is served by the same Node process the w
 
 - App name: **TapGrow**
 - Application ID: **com.tapgrow.app**
-- versionName **1.0.0**, versionCode **1**
+- versionName **1.0.2**, versionCode **3**
 - minSdk **23** (Android 6), targetSdk **35** (Android 15)
 - Capacitor **7.6.11**
 
@@ -101,3 +101,28 @@ losing it means uninstalling the app before installing a newer build.
 - No offline mode. The app is the website; without a connection it shows the browser's error
   page inside the app.
 - The app is not on the Play Store. Sideloading is the distribution route, which needs no fee.
+
+## The app opens on the admin console
+
+This build is the platform operator's console. `server.url` points at
+`https://tapgrow.onrender.com/admin`, the same host as before, so the WebView origin, the
+session cookie and every `/api` route are unchanged; only the start path is different. The
+operator lands on the administration screen with its sidebar.
+
+Three session states have to end up in the right place:
+
+| Session on the phone | What happens |
+| --- | --- |
+| None | `/admin` renders `RequireAuth`, which redirects to `/login?next=%2Fadmin`. The sign-in form is the first screen, and signing in there returns to `/admin`. |
+| Signed in as an admin | `/admin` renders the console. |
+| Still signed in as a business owner | `RequireAuth` would send it to `/app`, the business dashboard. The shell prevents that: `MainActivity` asks the app which account the session belongs to, drops a session that is not an admin, and shows `/login?next=%2Fadmin` instead. |
+
+That last case is why `MainActivity` carries a small start guard. It is injected into the
+loaded page (the web app restores its cookie from a localStorage token on a cold start, so
+only the page itself sees the real session), it only calls `GET /api/auth/me`, which the web
+app already calls, and it never changes server behaviour. It watches the route for the life
+of the document, so a business account that signs in later cannot leave the app parked on
+the business dashboard either.
+
+Nothing in the server was changed for any of this. A phone with no emulator cannot be
+tested here, so the install-and-open check stays with the operator.
