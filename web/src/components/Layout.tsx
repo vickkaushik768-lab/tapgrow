@@ -328,6 +328,8 @@ export function AdminLayout() {
     { to: '/admin/customers', label: 'Customers', icon: 'users' },
     { to: '/admin/payments', label: 'Payments', icon: 'subscription' },
     { to: '/admin/users', label: 'Users', icon: 'users' },
+    { to: '/admin/whatsapp', label: 'WhatsApp', icon: 'message' },
+    { to: '/admin/campaigns', label: 'Campaigns', icon: 'orders' },
     { to: '/admin/tickets', label: 'Support', icon: 'help' },
     { to: '/admin/feedback', label: 'Feedback', icon: 'page' },
     { to: '/admin/audit', label: 'Audit Logs', icon: 'audit' },

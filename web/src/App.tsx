@@ -48,6 +48,8 @@ const AdminOverview = lazy(() => import('./pages/admin/AdminOverview'));
 const AdminBusinesses = lazy(() => import('./pages/admin/AdminBusinesses'));
 const AdminCustomers = lazy(() => import('./pages/admin/AdminCustomers'));
 const AdminPayments = lazy(() => import('./pages/admin/AdminPayments'));
+const AdminCampaigns = lazy(() => import('./pages/admin/AdminCampaigns'));
+const AdminWhatsApp = lazy(() => import('./pages/admin/AdminWhatsApp'));
 const AdminUsers = lazy(() => import('./pages/admin/AdminUsers'));
 const AdminTickets = lazy(() => import('./pages/admin/AdminTickets'));
 const AdminFeedback = lazy(() => import('./pages/admin/AdminFeedback'));
@@ -129,6 +131,8 @@ export default function App() {
             <Route path="customers" element={<AdminCustomers />} />
             <Route path="payments" element={<AdminPayments />} />
             <Route path="users" element={<AdminUsers />} />
+            <Route path="whatsapp" element={<AdminWhatsApp />} />
+            <Route path="campaigns" element={<AdminCampaigns />} />
             <Route path="tickets" element={<AdminTickets />} />
             <Route path="feedback" element={<AdminFeedback />} />
             <Route path="audit" element={<AdminAudit />} />

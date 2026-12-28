@@ -772,3 +772,149 @@ describe('signing in after signing up', () => {
     expect(res.status).toBe(200);
   });
 });
+
+describe('whatsapp connections', () => {
+  it('lists every business, refuses a connection without a number or approved templates, and records one', async () => {
+    await registerUser(h.agent, 'wa-owner@example.com');
+    const created = await createBusiness(h.agent, 'Wa Cafe');
+    const id = created.business.id as string;
+
+    const admin = request.agent(h.app);
+    await admin.post('/api/auth/login').send(ADMIN);
+
+    const list = await admin.get('/api/admin/whatsapp');
+    expect(list.status).toBe(200);
+    const row = list.body.connections.find((c: any) => c.businessId === id);
+    expect(row).toBeTruthy();
+    expect(row.connection).toBeNull();
+    expect(list.body.summary.businesses).toBeGreaterThan(0);
+
+    const noNumber = await admin.put(`/api/admin/whatsapp/${id}`).send({ status: 'connected', templateStatus: 'approved' });
+    expect(noNumber.status).toBe(400);
+
+    const noTemplate = await admin.put(`/api/admin/whatsapp/${id}`).send({ number: '919876500999', status: 'connected', templateStatus: 'none' });
+    expect(noTemplate.status).toBe(400);
+
+    const pending = await admin.put(`/api/admin/whatsapp/${id}`).send({ number: '919876500999', status: 'pending', templateStatus: 'submitted' });
+    expect(pending.status).toBe(200);
+
+    const connected = await admin.put(`/api/admin/whatsapp/${id}`).send({ status: 'connected', templateStatus: 'approved' });
+    expect(connected.status).toBe(200);
+
+    const after = await admin.get('/api/admin/whatsapp');
+    const updated = after.body.connections.find((c: any) => c.businessId === id);
+    expect(updated.connection.status).toBe('connected');
+    expect(updated.connection.number).toBe('919876500999');
+    expect(updated.connection.templateStatus).toBe('approved');
+    expect(updated.connection.connectedAt).toBeTruthy();
+
+    const denied = await h.agent.get('/api/admin/whatsapp');
+    expect(denied.status).toBe(403);
+  });
+});
+
+describe('campaigns, dry run only', () => {
+  it('counts the audience by consent and previews without sending', async () => {
+    await registerUser(h.agent, 'camp-owner@example.com');
+    const created = await createBusiness(h.agent, 'Campaign Cafe');
+    const id = created.business.id as string;
+    const slug = created.page.slug as string;
+    // Capture only works on a published page, which is the rule the product enforces.
+    await h.agent.post(`/api/businesses/${id}/billing/trial`).send({});
+    const published = await h.agent.post(`/api/businesses/${id}/publish`).send({ published: true });
+    expect(published.status).toBe(200);
+
+    // Three captures: one WhatsApp consent, one SMS only, one with both.
+    const capture = (phone: string, consent: Record<string, boolean>, day?: number, month?: number) =>
+      request(h.app).post('/api/public/customers').send({
+        slug, fullName: 'Customer ' + phone.slice(-4), phone, consent,
+        birthDay: day ?? null, birthMonth: month ?? null,
+      });
+
+    const first = await capture('9876500101', { whatsapp: true });
+    const second = await capture('9876500102', { sms: true });
+    const third = await capture('9876500103', { whatsapp: true, sms: true }, 14, 3);
+    expect(first.status, JSON.stringify(first.body)).toBe(201);
+    expect(second.status).toBe(201);
+    expect(third.status).toBe(201);
+
+    const admin = request.agent(h.app);
+    await admin.post('/api/auth/login').send(ADMIN);
+
+    const audience = await admin.get(`/api/admin/campaigns/audience?businessId=${id}&kind=festival`);
+    expect(audience.status).toBe(200);
+    expect(audience.body.audience.total).toBe(3);
+    expect(audience.body.audience.whatsappOnly).toBe(1);
+    expect(audience.body.audience.smsOnly).toBe(1);
+    expect(audience.body.audience.both).toBe(1);
+    expect(audience.body.audience.reachable).toBe(2);
+    expect(audience.body.audience.forKind).toBe(2);
+
+    const birthday = await admin.get(`/api/admin/campaigns/audience?businessId=${id}&kind=birthday`);
+    expect(birthday.body.audience.forKind).toBe(1);
+
+    const preview = await admin.post('/api/admin/campaigns/preview').send({
+      businessId: id, kind: 'festival', body: 'Hi {{name}}, {{business}} says hello.',
+    });
+    expect(preview.status).toBe(200);
+    expect(preview.body.count).toBe(2);
+    expect(preview.body.recipients).toHaveLength(2);
+    expect(preview.body.recipients[0].rendered).toContain('Campaign Cafe');
+
+    const draft = await admin.post('/api/admin/campaigns').send({ businessId: id, kind: 'festival', name: 'Diwali', body: 'Hi {{name}}' });
+    expect(draft.status).toBe(201);
+    expect(draft.body.campaign.status).toBe('draft');
+
+    const denied = await h.agent.get(`/api/admin/campaigns/audience?businessId=${id}&kind=festival`);
+    expect(denied.status).toBe(403);
+  });
+});
+
+describe('message wallet and queue', () => {
+  it('tops up, queues a campaign, blocks it while the business is not connected, and spends nothing', async () => {
+    await registerUser(h.agent, 'wallet-owner@example.com');
+    const created = await createBusiness(h.agent, 'Wallet Cafe');
+    const id = created.business.id as string;
+    const slug = created.page.slug as string;
+    await h.agent.post(`/api/businesses/${id}/billing/trial`).send({});
+    await h.agent.post(`/api/businesses/${id}/publish`).send({ published: true });
+
+    await request(h.app).post('/api/public/customers').send({ slug, fullName: 'Wallet One', phone: '9876500301', consent: { whatsapp: true } });
+    await request(h.app).post('/api/public/customers').send({ slug, fullName: 'Wallet Two', phone: '9876500302', consent: { whatsapp: true } });
+
+    const admin = request.agent(h.app);
+    await admin.post('/api/auth/login').send(ADMIN);
+
+    const before = await admin.get(`/api/admin/whatsapp/wallet?businessId=${id}`);
+    expect(before.status).toBe(200);
+    expect(before.body.wallet.balance).toBe(0);
+    expect(before.body.wallet.costPaise).toBeGreaterThan(0);
+
+    const topped = await admin.post('/api/admin/whatsapp/wallet').send({ businessId: id, messages: 25, note: 'opening balance' });
+    expect(topped.status).toBe(201);
+    expect(topped.body.wallet.balance).toBe(25);
+    expect(topped.body.wallet.entries[0].reason).toBe('top_up');
+
+    const draft = await admin.post('/api/admin/campaigns').send({ businessId: id, kind: 'festival', name: 'Diwali', body: 'Hi {{name}}' });
+    expect(draft.status).toBe(201);
+
+    // Not connected yet: every row is blocked, and the balance is untouched.
+    const queued = await admin.post(`/api/admin/campaigns/${draft.body.campaign.id}/queue`);
+    expect(queued.status).toBe(201);
+    expect(queued.body.connected).toBe(false);
+    expect(queued.body.queued).toBe(0);
+    expect(queued.body.blocked).toBe(2);
+    expect(queued.body.wouldSpendPaise).toBe(0);
+    expect(queued.body.rows[0].reason).toMatch(/not connected/i);
+
+    const after = await admin.get(`/api/admin/whatsapp/wallet?businessId=${id}`);
+    expect(after.body.wallet.balance).toBe(25);
+
+    // Queueing the same campaign twice is refused rather than double-counted.
+    const again = await admin.post(`/api/admin/campaigns/${draft.body.campaign.id}/queue`);
+    expect(again.status).toBe(400);
+
+    const denied = await h.agent.post('/api/admin/whatsapp/wallet').send({ businessId: id, messages: 10 });
+    expect(denied.status).toBe(403);
+  });
+});

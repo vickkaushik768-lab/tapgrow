@@ -1,0 +1,340 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Badge, Button, Card, Field, Input, Select, Skeleton, Textarea, useToast } from '../../components/ui';
+import { useApiData } from '../../lib/auth';
+import { api, ApiError, formatDate } from '../../lib/api';
+import { AdminPanel } from './shared';
+
+/**
+ * Campaigns, dry run only.
+ *
+ * The audience is counted before the message is written, split by what each customer actually agreed
+ * to, because the number that matters is not how many numbers a shop has collected but how many it
+ * may legally message. Nothing on this screen sends: there is no send button, and the only thing a
+ * campaign can become in this phase is a draft with a preview.
+ */
+
+type Kind = 'festival' | 'birthday' | 'win_back' | 'loyalty';
+
+const KINDS: { value: Kind; label: string; hint: string; occasion: string }[] = [
+  { value: 'festival', label: 'Festival', hint: 'A greeting for a date on the calendar.', occasion: 'Diwali' },
+  { value: 'birthday', label: 'Birthday', hint: 'Only customers who gave a day and month.', occasion: '' },
+  { value: 'win_back', label: 'Win-back', hint: 'Someone who has not been back in a while.', occasion: '' },
+  { value: 'loyalty', label: 'Loyalty', hint: 'A thank-you for coming back.', occasion: '' },
+];
+
+interface Audience {
+  total: number;
+  whatsappOnly: number;
+  smsOnly: number;
+  both: number;
+  neither: number;
+  removed: number;
+  reachable: number;
+  forKind: number;
+  kindNeedsBirthday: boolean;
+}
+
+interface Recipient {
+  id: string;
+  name: string;
+  phone: string;
+  offerCode: string | null;
+  rendered: string;
+}
+
+export default function AdminCampaigns() {
+  const businesses = useApiData<{ businesses: any[] }>('/api/admin/businesses?limit=200');
+  const [businessId, setBusinessId] = useState('');
+  const [kind, setKind] = useState<Kind>('festival');
+  const [occasion, setOccasion] = useState('Diwali');
+  const [name, setName] = useState('Diwali greeting');
+  const [body, setBody] = useState('Hi {{name}}, {{business}} wishes you a happy Diwali. Show this message for {{offer}} off your next order.');
+  const [audience, setAudience] = useState<Audience | null>(null);
+  const [preview, setPreview] = useState<{ count: number; recipients: Recipient[] } | null>(null);
+  const [wallet, setWallet] = useState<{ balance: number; costPaise: number; balanceValuePaise: number; queued: number; blocked: number } | null>(null);
+  const [topUp, setTopUp] = useState('50');
+  const [queue, setQueue] = useState<{ queued: number; blocked: number; wouldSpendPaise: number; connected: boolean; rows: any[] } | null>(null);
+  const [campaignId, setCampaignId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const toast = useToast();
+
+  const list = businesses.data?.businesses ?? [];
+  useEffect(() => {
+    if (!businessId && list.length > 0) setBusinessId(list[0].id);
+  }, [list, businessId]);
+
+  // Count the audience whenever the business or the kind changes, before any message is written.
+  useEffect(() => {
+    if (!businessId) return;
+    let alive = true;
+    void (async () => {
+      try {
+        const res = await api.get<{ audience: Audience }>(`/api/admin/campaigns/audience?businessId=${businessId}&kind=${kind}`);
+        const w = await api.get<{ wallet: any }>(`/api/admin/whatsapp/wallet?businessId=${businessId}`);
+        if (alive) { setAudience(res.audience); setWallet(w.wallet); }
+      } catch {
+        if (alive) setAudience(null);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [businessId, kind]);
+
+  useEffect(() => {
+    setPreview(null);
+  }, [businessId, kind, body]);
+
+  async function runPreview() {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await api.post<{ count: number; recipients: Recipient[] }>('/api/admin/campaigns/preview', { businessId, kind, body });
+      setPreview(res);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not build the preview.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveDraft() {
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await api.post<{ campaign: { id: string } }>('/api/admin/campaigns', { businessId, kind, name, occasion: occasion.trim() || null, body });
+      setCampaignId(res.campaign.id);
+      toast.push('Draft saved. Nothing was sent.', 'success');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not save the draft.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function queueNow() {
+    setSaving(true);
+    setError(null);
+    try {
+      let id = campaignId;
+      if (!id) {
+        const res = await api.post<{ campaign: { id: string } }>('/api/admin/campaigns', { businessId, kind, name, occasion: occasion.trim() || null, body });
+        id = res.campaign.id;
+        setCampaignId(id);
+      }
+      const res = await api.post<any>(`/api/admin/campaigns/${id}/queue`);
+      setQueue(res);
+      const w = await api.get<{ wallet: any }>(`/api/admin/whatsapp/wallet?businessId=${businessId}`);
+      setWallet(w.wallet);
+      toast.push(`Queued: ${res.queued} ready, ${res.blocked} blocked. Nothing sent.`, 'success');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not queue the campaign.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function addMessages() {
+    const messages = Number(topUp);
+    if (!Number.isInteger(messages) || messages === 0) return;
+    try {
+      const res = await api.post<{ wallet: any }>('/api/admin/whatsapp/wallet', { businessId, messages });
+      setWallet(res.wallet);
+      toast.push(`${messages} messages added.`, 'success');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not change the balance.');
+    }
+  }
+
+  const split = useMemo(() => {
+    if (!audience) return [];
+    return [
+      { label: 'WhatsApp only', value: audience.whatsappOnly },
+      { label: 'SMS only', value: audience.smsOnly },
+      { label: 'Both', value: audience.both },
+      { label: 'Neither', value: audience.neither },
+      { label: 'Asked to stop', value: audience.removed },
+    ];
+  }, [audience]);
+
+  return (
+    <AdminPanel
+      title="Campaigns"
+      subtitle="Dry run. Nothing here sends: a campaign can be written and previewed, and stops there until a business is connected."
+    >
+      {businesses.loading ? (
+        <Skeleton className="h-64" />
+      ) : (
+        <div className="space-y-5">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Business">
+              <Select value={businessId} onChange={(e) => setBusinessId(e.target.value)}>
+                {list.map((b: any) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              </Select>
+            </Field>
+            <Field label="Kind">
+              <Select value={kind} onChange={(e) => setKind(e.target.value as Kind)}>
+                {KINDS.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}
+              </Select>
+            </Field>
+          </div>
+
+          {/* The audience, before the message: what the shop collected, and what it may use. */}
+          <Card className="p-4 sm:p-5">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <p className="font-display text-xl leading-tight">Who this can reach</p>
+                <p className="mt-1 text-sm text-muted">
+                  Counted from the customers this business captured, by what each one actually ticked.
+                </p>
+              </div>
+              <div className="text-right">
+                <p className="font-display text-3xl leading-none">{audience ? audience.forKind : '—'}</p>
+                <p className="mt-1 text-[10px] uppercase tracking-[0.12em] text-muted">can be messaged on WhatsApp</p>
+              </div>
+            </div>
+            <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-5">
+              <div className="rounded-xl border border-hairline bg-white px-3 py-2">
+                <p className="font-display text-xl leading-none">{audience?.total ?? '—'}</p>
+                <p className="mt-1 text-[10px] uppercase tracking-[0.12em] text-muted">captured</p>
+              </div>
+              {split.map((s) => (
+                <div key={s.label} className="rounded-xl border border-hairline bg-white px-3 py-2">
+                  <p className="font-display text-xl leading-none">{s.value}</p>
+                  <p className="mt-1 text-[10px] uppercase tracking-[0.12em] text-muted">{s.label}</p>
+                </div>
+              ))}
+            </div>
+            {audience && audience.total > audience.reachable ? (
+              <p className="mt-3 text-xs text-muted">
+                {audience.total} captured, {audience.reachable} may be messaged on WhatsApp. The rest ticked nothing, ticked SMS
+                only, or asked to stop.
+                {audience.kindNeedsBirthday ? ` A birthday campaign narrows that to ${audience.forKind}, because it needs a day and month.` : ''}
+              </p>
+            ) : null}
+          </Card>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Campaign name">
+              <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Diwali greeting" />
+            </Field>
+            <Field label="Occasion" hint="Free text, shown on the campaign only.">
+              <Input value={occasion} onChange={(e) => setOccasion(e.target.value)} placeholder="Diwali" />
+            </Field>
+          </div>
+
+          <Field
+            label="Message"
+            hint="Variables: {{name}}, {{business}}, {{offer}}, {{birthday}}. Only what the customer data can fill."
+          >
+            <Textarea rows={4} value={body} onChange={(e) => setBody(e.target.value)} />
+          </Field>
+
+          <Card className="p-4 sm:p-5">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <p className="font-display text-xl leading-tight">Message balance</p>
+                <p className="mt-1 text-sm text-muted">
+                  Bought as messages, not rupees, so a later price change cannot rewrite what was already bought.
+                </p>
+              </div>
+              <div className="text-right">
+                <p className="font-display text-3xl leading-none">{wallet ? wallet.balance : '—'}</p>
+                <p className="mt-1 text-[10px] uppercase tracking-[0.12em] text-muted">messages left</p>
+              </div>
+            </div>
+            <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <div className="rounded-xl border border-hairline bg-white px-3 py-2">
+                <p className="font-display text-xl leading-none">{wallet ? `₹${(wallet.costPaise / 100).toFixed(2)}` : '—'}</p>
+                <p className="mt-1 text-[10px] uppercase tracking-[0.12em] text-muted">per message</p>
+              </div>
+              <div className="rounded-xl border border-hairline bg-white px-3 py-2">
+                <p className="font-display text-xl leading-none">{wallet ? `₹${(wallet.balanceValuePaise / 100).toFixed(2)}` : '—'}</p>
+                <p className="mt-1 text-[10px] uppercase tracking-[0.12em] text-muted">balance value</p>
+              </div>
+              <div className="rounded-xl border border-hairline bg-white px-3 py-2">
+                <p className="font-display text-xl leading-none">{audience && wallet ? `₹${((audience.forKind * wallet.costPaise) / 100).toFixed(2)}` : '—'}</p>
+                <p className="mt-1 text-[10px] uppercase tracking-[0.12em] text-muted">this campaign would use</p>
+              </div>
+              <div className="rounded-xl border border-hairline bg-white px-3 py-2">
+                <p className="font-display text-xl leading-none">{wallet ? `${wallet.queued} / ${wallet.blocked}` : '—'}</p>
+                <p className="mt-1 text-[10px] uppercase tracking-[0.12em] text-muted">queued / blocked</p>
+              </div>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <Input value={topUp} onChange={(e) => setTopUp(e.target.value)} className="w-24" aria-label="Messages to add" />
+              <Button variant="secondary" size="sm" onClick={() => void addMessages()}>Add messages</Button>
+              <span className="text-xs text-muted">Admin top-up. A negative number takes messages away.</span>
+            </div>
+          </Card>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="secondary" onClick={() => void runPreview()} loading={busy}>Preview audience and message</Button>
+            <Button onClick={() => void saveDraft()} loading={saving}>Save draft</Button>
+            <Button variant="secondary" onClick={() => void queueNow()} loading={saving}>Queue this campaign</Button>
+            <span className="text-xs text-muted">Nothing is sent. A queue row is a record of an intended send, not a send.</span>
+          </div>
+
+          {queue ? (
+            <Card className="p-4 sm:p-5">
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <p className="font-display text-xl leading-tight">Queue</p>
+                  <p className="mt-1 text-sm text-muted">
+                    {queue.queued} ready to send, {queue.blocked} blocked{queue.connected ? '' : ', because this business is not connected'}.
+                    Nothing has left the building.
+                  </p>
+                </div>
+                <Badge tone="neutral">{queue.wouldSpendPaise ? `would use ₹${(queue.wouldSpendPaise / 100).toFixed(2)}` : 'nothing spent'}</Badge>
+              </div>
+              <ul className="mt-4 divide-y divide-hairline/70">
+                {queue.rows.slice(0, 25).map((r) => (
+                  <li key={r.id} className="flex flex-wrap items-start justify-between gap-2 py-2">
+                    <div className="min-w-0">
+                      <p className="font-mono text-xs">{r.phone}</p>
+                      <p className="mt-1 text-sm text-ink/80">{r.rendered}</p>
+                      {r.reason ? <p className="mt-1 text-xs text-muted">{r.reason}</p> : null}
+                    </div>
+                    <Badge tone={r.status === 'queued' ? 'active' : 'neutral'}>{r.status}</Badge>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          ) : null}
+
+          {error ? <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
+
+          {preview ? (
+            <Card className="p-4 sm:p-5">
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <p className="font-display text-xl leading-tight">What each of them would read</p>
+                  <p className="mt-1 text-sm text-muted">
+                    {preview.count} message{preview.count === 1 ? '' : 's'} on WhatsApp{preview.count > preview.recipients.length ? `, first ${preview.recipients.length} shown` : ''}.
+                  </p>
+                </div>
+                <Badge tone="neutral">dry run</Badge>
+              </div>
+              {preview.recipients.length === 0 ? (
+                <p className="mt-4 rounded-xl bg-sand/50 px-3 py-6 text-center text-sm text-muted">
+                  Nobody in this business can be messaged for this kind yet. That is consent working, not an error.
+                </p>
+              ) : (
+                <ul className="mt-4 divide-y divide-hairline/70">
+                  {preview.recipients.slice(0, 25).map((r) => (
+                    <li key={r.id} className="py-3">
+                      <p className="text-sm font-medium">{r.name} <span className="font-mono text-xs text-muted">{r.phone}</span></p>
+                      <p className="mt-1 rounded-lg bg-white px-3 py-2 text-sm text-ink/80">{r.rendered}</p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+          ) : null}
+        </div>
+      )}
+    </AdminPanel>
+  );
+}

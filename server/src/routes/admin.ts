@@ -11,17 +11,7 @@ import { refreshEntitlement, verifyPayment, rejectPayment, markPaidByAdmin, getP
 import { notify } from '../services/notifications';
 import { resolveUpiVpa } from '../services/payments/upi';
 import { customerStats, customersCsv, listCustomers, listWithdrawals, restoreCustomer } from '../services/customers';
-
-const ORDER_FLOW: Record<string, string[]> = {
-  pending: ['confirmed', 'canceled'],
-  confirmed: ['artwork_generated', 'canceled'],
-  artwork_generated: ['manufacturing', 'canceled'],
-  manufacturing: ['quality_check'],
-  quality_check: ['dispatched'],
-  dispatched: ['delivered'],
-  delivered: [],
-  canceled: [],
-};
+import { CAMPAIGN_KINDS, audienceFor, campaignPreview, createCampaign, listCampaigns, messageCostPaise, queueCampaign, queueForCampaign, renderMessage, recipientsFor, walletFor, creditWallet } from '../services/campaigns';
 
 export function adminRouter(db: Db): Router {
   const router = Router();
@@ -449,6 +439,226 @@ export function adminRouter(db: Db): Router {
     );
     audit(db, { actorId: req.user!.id, actorEmail: req.user!.email, action: 'settings.updated', entityType: 'platform_setting', entityId: input.key });
     res.json({ ok: true });
+  }));
+
+  /**
+   * The WhatsApp connection, per business. The bot sends from the business's own number, which has to
+   * be registered on the WhatsApp Business Platform with approved templates; automating WhatsApp Web
+   * on a business number gets that number banned. So a business without a connection is a business
+   * that cannot send, and this screen is where that state is visible and worked through.
+   */
+  const WHATSAPP_STATUSES = ['not_connected', 'pending', 'connected', 'failed'] as const;
+  const TEMPLATE_STATUSES = ['none', 'submitted', 'approved', 'rejected'] as const;
+
+  router.get('/whatsapp', asyncHandler((_req, res) => {
+    const rows = db.all(
+      `SELECT b.id AS business_id, b.name, b.category, b.is_demo,
+              w.id AS connection_id, w.number, w.display_name, w.waba_id, w.phone_number_id,
+              w.status, w.template_status, w.last_error, w.note, w.connected_at, w.status_changed_at
+         FROM businesses b
+         LEFT JOIN whatsapp_connections w ON w.business_id = b.id
+        ORDER BY (w.status = 'connected') DESC, b.name`,
+    );
+    const connections = rows.map((r) => ({
+      businessId: r.business_id, name: r.name, category: r.category, isDemo: Number(r.is_demo) === 1,
+      connection: r.connection_id
+        ? {
+            id: r.connection_id, number: r.number, displayName: r.display_name, wabaId: r.waba_id,
+            phoneNumberId: r.phone_number_id, status: r.status, templateStatus: r.template_status,
+            lastError: r.last_error, note: r.note, connectedAt: r.connected_at, statusChangedAt: r.status_changed_at,
+          }
+        : null,
+    }));
+    const count = (status: string) => connections.filter((c) => (c.connection?.status ?? 'not_connected') === status).length;
+    res.json({
+      connections,
+      summary: {
+        businesses: connections.length,
+        connected: count('connected'),
+        pending: count('pending'),
+        failed: count('failed'),
+        notConnected: count('not_connected'),
+        templatesApproved: connections.filter((c) => c.connection?.templateStatus === 'approved').length,
+      },
+      statuses: WHATSAPP_STATUSES,
+      templateStatuses: TEMPLATE_STATUSES,
+    });
+  }));
+
+  router.put('/whatsapp/:businessId', asyncHandler((req, res) => {
+    const business = db.get('SELECT id, name FROM businesses WHERE id = ?', [req.params.businessId]);
+    if (!business) throw notFound('Business not found.');
+    const input = z
+      .object({
+        number: z.string().trim().max(20).optional().nullable(),
+        displayName: z.string().trim().max(120).optional().nullable(),
+        wabaId: z.string().trim().max(60).optional().nullable(),
+        phoneNumberId: z.string().trim().max(60).optional().nullable(),
+        status: z.enum(WHATSAPP_STATUSES).optional(),
+        templateStatus: z.enum(TEMPLATE_STATUSES).optional(),
+        lastError: z.string().trim().max(300).optional().nullable(),
+        note: z.string().trim().max(300).optional().nullable(),
+      })
+      .parse(req.body);
+
+    if (input.number) {
+      const digits = input.number.replace(/[^\d]/g, '');
+      if (digits.length < 10 || digits.length > 15) throw badRequest('A WhatsApp number needs 10 to 15 digits, country code included.');
+    }
+    // Sending is impossible without both a registered number and approved templates, so a connection
+    // cannot be marked connected without them. The screen says why rather than letting it happen.
+    const existing = db.get('SELECT * FROM whatsapp_connections WHERE business_id = ?', [req.params.businessId]);
+    const number = input.number !== undefined ? (input.number ? input.number.replace(/[^\d]/g, '') : null) : existing?.number ?? null;
+    const templateStatus = input.templateStatus ?? existing?.template_status ?? 'none';
+    const status = input.status ?? existing?.status ?? 'not_connected';
+    if (status === 'connected' && !number) throw badRequest('A connection cannot be marked connected without the business\'s WhatsApp number.');
+    if (status === 'connected' && templateStatus !== 'approved') {
+      throw badRequest('A connection cannot be marked connected before Meta approves at least one message template.');
+    }
+
+    const now = nowIso();
+    if (existing) {
+      db.run(
+        `UPDATE whatsapp_connections
+            SET number = ?, display_name = ?, waba_id = ?, phone_number_id = ?, status = ?, template_status = ?,
+                last_error = ?, note = ?, connected_at = ?, status_changed_at = ?, updated_at = ?
+          WHERE business_id = ?`,
+        [
+          number,
+          input.displayName !== undefined ? input.displayName : existing.display_name,
+          input.wabaId !== undefined ? input.wabaId : existing.waba_id,
+          input.phoneNumberId !== undefined ? input.phoneNumberId : existing.phone_number_id,
+          status,
+          templateStatus,
+          input.lastError !== undefined ? input.lastError : existing.last_error,
+          input.note !== undefined ? input.note : existing.note,
+          status === 'connected' ? existing.connected_at ?? now : existing.connected_at ?? null,
+          status !== existing.status ? now : existing.status_changed_at,
+          now,
+          req.params.businessId,
+        ],
+      );
+    } else {
+      db.run(
+        `INSERT INTO whatsapp_connections (id, business_id, number, display_name, waba_id, phone_number_id, status,
+            template_status, last_error, note, connected_at, status_changed_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          uuid(), req.params.businessId, number, input.displayName ?? null, input.wabaId ?? null,
+          input.phoneNumberId ?? null, status, templateStatus, input.lastError ?? null, input.note ?? null,
+          status === 'connected' ? now : null, now, now, now,
+        ],
+      );
+    }
+    audit(db, {
+      actorId: req.user!.id, actorEmail: req.user!.email, action: 'whatsapp.connection_updated',
+      entityType: 'whatsapp_connection', entityId: req.params.businessId, businessId: req.params.businessId,
+      metadata: { status, templateStatus },
+    });
+    res.json({ ok: true });
+  }));
+
+  /**
+   * Campaigns, dry run only. Nothing here sends: no queue, no wallet, no send action. The audience is
+   * counted first, split by what each customer actually agreed to, because a cafe with fifty numbers
+   * may have six it can legally message.
+   */
+  router.get('/campaigns/audience', asyncHandler((req, res) => {
+    const businessId = String(req.query.businessId || '');
+    const kind = String(req.query.kind || 'festival');
+    if (!CAMPAIGN_KINDS.includes(kind as any)) throw badRequest('That is not a campaign kind.');
+    if (!businessId) throw badRequest('Pick a business first.');
+    res.json({ audience: audienceFor(db, businessId, kind as any), kinds: CAMPAIGN_KINDS });
+  }));
+
+  router.get('/campaigns', asyncHandler((req, res) => {
+    const businessId = String(req.query.businessId || '');
+    if (!businessId) throw badRequest('Pick a business first.');
+    res.json({ campaigns: listCampaigns(db, businessId) });
+  }));
+
+  router.post('/campaigns', asyncHandler((req, res) => {
+    const input = z
+      .object({
+        businessId: z.string().uuid(),
+        kind: z.enum(CAMPAIGN_KINDS),
+        name: z.string().trim().min(2).max(120),
+        occasion: z.string().trim().max(80).optional().nullable(),
+        body: z.string().trim().min(2).max(1024),
+      })
+      .parse(req.body);
+    const campaign = createCampaign(db, { ...input, createdBy: req.user!.id });
+    audit(db, {
+      actorId: req.user!.id, actorEmail: req.user!.email, action: 'campaign.created',
+      entityType: 'campaign', entityId: campaign.id, businessId: input.businessId, metadata: { kind: input.kind },
+    });
+    res.status(201).json({ campaign });
+  }));
+
+  router.get('/campaigns/:campaignId/preview', asyncHandler((req, res) => {
+    res.json(campaignPreview(db, req.params.campaignId));
+  }));
+
+  router.post('/campaigns/preview', asyncHandler((req, res) => {
+    const input = z
+      .object({
+        businessId: z.string().uuid(),
+        kind: z.enum(CAMPAIGN_KINDS),
+        body: z.string().trim().min(2).max(1024),
+      })
+      .parse(req.body);
+    const business = db.get('SELECT name FROM businesses WHERE id = ?', [input.businessId]);
+    if (!business) throw notFound('Business not found.');
+    const audience = audienceFor(db, input.businessId, input.kind);
+    const recipients = recipientsFor(db, input.businessId, input.kind);
+    res.json({
+      audience,
+      count: audience.forKind,
+      recipients: recipients.map((r) => ({
+        ...r,
+        rendered: renderMessage(input.body, {
+          name: r.name, business: business.name as string, offer: r.offerCode,
+          birthDay: r.birthDay, birthMonth: r.birthMonth,
+        }),
+      })),
+    });
+  }));
+
+  /** The message balance and the queue. Nothing here sends: a queue row is a record, not a send. */
+  router.get('/whatsapp/wallet', asyncHandler((req, res) => {
+    const businessId = String(req.query.businessId || '');
+    if (!businessId) throw badRequest('Pick a business first.');
+    res.json({ wallet: walletFor(db, businessId), costPaise: messageCostPaise(db) });
+  }));
+
+  router.post('/whatsapp/wallet', asyncHandler((req, res) => {
+    const input = z
+      .object({
+        businessId: z.string().uuid(),
+        messages: z.number().int().min(-100000).max(100000),
+        note: z.string().trim().max(200).optional().nullable(),
+      })
+      .parse(req.body);
+    const wallet = creditWallet(db, { ...input, actorEmail: req.user!.email });
+    audit(db, {
+      actorId: req.user!.id, actorEmail: req.user!.email, action: 'wallet.adjusted',
+      entityType: 'whatsapp_wallet', entityId: input.businessId, businessId: input.businessId,
+      metadata: { messages: input.messages },
+    });
+    res.status(201).json({ wallet });
+  }));
+
+  router.post('/campaigns/:campaignId/queue', asyncHandler((req, res) => {
+    const result = queueCampaign(db, req.params.campaignId, req.user!.email);
+    audit(db, {
+      actorId: req.user!.id, actorEmail: req.user!.email, action: 'campaign.queued',
+      entityType: 'campaign', entityId: req.params.campaignId, metadata: { queued: result.queued, blocked: result.blocked },
+    });
+    res.status(201).json(result);
+  }));
+
+  router.get('/campaigns/:campaignId/queue', asyncHandler((req, res) => {
+    res.json({ rows: queueForCampaign(db, req.params.campaignId) });
   }));
 
   return router;
