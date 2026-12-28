@@ -31,18 +31,56 @@ export interface AudienceCounts {
   removed: number;
   /** What this campaign can actually reach on WhatsApp today: consented, not removed. */
   reachable: number;
-  /** Of the reachable, how many this kind can address: a birthday campaign needs a birthday. */
+  /** Of the reachable, how many this kind can address: a birthday needs a birthday, a win-back needs
+   *  a lapsed customer, a loyalty thank-you needs someone who actually came back. */
   forKind: number;
   kindNeedsBirthday: boolean;
+  /** Win-back only: the window in days, and how many of the reachable are lapsed by it. */
+  winbackDays: number;
+  lapsed: number;
+  /** Of the lapsed, how many have no recorded visit at all and are counted from when they were added. */
+  lapsedWithoutVisit: number;
+  /** Loyalty only: how many of the reachable have been captured more than once. */
+  returning: number;
 }
 
 function num(value: unknown): number {
   return Number(value ?? 0);
 }
 
-export function audienceFor(db: Db, businessId: string, kind: CampaignKind): AudienceCounts {
+export const DEFAULT_WINBACK_DAYS = 30;
+
+export function winbackDays(db: Db, businessId: string): number {
+  const row = db.get('SELECT winback_days FROM campaign_settings WHERE business_id = ?', [businessId]);
+  const value = Number(row?.winback_days);
+  return Number.isInteger(value) && value > 0 ? value : DEFAULT_WINBACK_DAYS;
+}
+
+export function setWinbackDays(db: Db, businessId: string, days: number) {
+  if (!Number.isInteger(days) || days < 1 || days > 3650) throw badRequest('The win-back window is a whole number of days, 1 to 3650.');
+  const now = nowIso();
+  db.run(
+    `INSERT INTO campaign_settings (business_id, winback_days, updated_at) VALUES (?, ?, ?)
+     ON CONFLICT (business_id) DO UPDATE SET winback_days = excluded.winback_days, updated_at = excluded.updated_at`,
+    [businessId, days, now],
+  );
+  return days;
+}
+
+/**
+ * Lapsed: the last recorded visit is older than the window. A capture is the only visit this product
+ * records, so last_capture_at is it; a customer with no recorded visit counts as lapsed from when
+ * they were added, and the count says how many of the audience are in that weaker group.
+ */
+function lapsedCutoff(days: number): string {
+  return new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+}
+
+export function audienceFor(db: Db, businessId: string, kind: CampaignKind, options: { lapsedDays?: number } = {}): AudienceCounts {
   const business = db.get('SELECT id FROM businesses WHERE id = ?', [businessId]);
   if (!business) throw notFound('Business not found.');
+  const days = options.lapsedDays ?? winbackDays(db, businessId);
+  const cutoff = lapsedCutoff(days);
 
   const row = db.get(
     `SELECT
@@ -53,13 +91,18 @@ export function audienceFor(db: Db, businessId: string, kind: CampaignKind): Aud
         SUM(CASE WHEN unsubscribed_at IS NULL AND whatsapp_marketing_consent = 0 AND sms_marketing_consent = 0 THEN 1 ELSE 0 END) AS neither,
         SUM(CASE WHEN unsubscribed_at IS NOT NULL THEN 1 ELSE 0 END) AS removed,
         SUM(CASE WHEN unsubscribed_at IS NULL AND whatsapp_marketing_consent = 1 THEN 1 ELSE 0 END) AS reachable,
-        SUM(CASE WHEN unsubscribed_at IS NULL AND whatsapp_marketing_consent = 1 AND birth_day IS NOT NULL AND birth_month IS NOT NULL THEN 1 ELSE 0 END) AS reachable_birthday
+        SUM(CASE WHEN unsubscribed_at IS NULL AND whatsapp_marketing_consent = 1 AND birth_day IS NOT NULL AND birth_month IS NOT NULL THEN 1 ELSE 0 END) AS reachable_birthday,
+        SUM(CASE WHEN unsubscribed_at IS NULL AND whatsapp_marketing_consent = 1 AND COALESCE(last_capture_at, created_at) <= ? THEN 1 ELSE 0 END) AS lapsed,
+        SUM(CASE WHEN unsubscribed_at IS NULL AND whatsapp_marketing_consent = 1 AND COALESCE(last_capture_at, created_at) <= ? AND last_capture_at IS NULL THEN 1 ELSE 0 END) AS lapsed_no_visit,
+        SUM(CASE WHEN unsubscribed_at IS NULL AND whatsapp_marketing_consent = 1 AND capture_count > 1 THEN 1 ELSE 0 END) AS returning_count
        FROM customers WHERE business_id = ?`,
-    [businessId],
+    [cutoff, cutoff, businessId],
   );
 
   const reachable = num(row?.reachable);
   const needsBirthday = kind === 'birthday';
+  const lapsed = num(row?.lapsed);
+  const returning = num(row?.returning_count);
   return {
     total: num(row?.total),
     whatsappOnly: num(row?.wa_only),
@@ -68,8 +111,12 @@ export function audienceFor(db: Db, businessId: string, kind: CampaignKind): Aud
     neither: num(row?.neither),
     removed: num(row?.removed),
     reachable,
-    forKind: needsBirthday ? num(row?.reachable_birthday) : reachable,
+    forKind: needsBirthday ? num(row?.reachable_birthday) : kind === 'win_back' ? lapsed : kind === 'loyalty' ? returning : reachable,
     kindNeedsBirthday: needsBirthday,
+    winbackDays: days,
+    lapsed,
+    lapsedWithoutVisit: num(row?.lapsed_no_visit),
+    returning,
   };
 }
 
@@ -84,18 +131,32 @@ export interface Recipient {
 }
 
 /** Everyone this campaign would address: WhatsApp consent, not removed, and a birthday if it needs one. */
-export function recipientsFor(db: Db, businessId: string, kind: CampaignKind, limit = 200): Recipient[] {
+export function recipientsFor(db: Db, businessId: string, kind: CampaignKind, limit = 200, options: { lapsedDays?: number } = {}): Recipient[] {
   const needsBirthday = kind === 'birthday';
+  const days = options.lapsedDays ?? winbackDays(db, businessId);
+  const cutoff = lapsedCutoff(days);
+  // The label on each kind has to be the filter the query applies: a birthday campaign needs a
+  // birthday, a win-back needs someone who has not been back inside the window, and a loyalty
+  // thank-you needs someone who actually came back, which is a capture count above one.
+  const filter =
+    kind === 'birthday'
+      ? 'AND birth_day IS NOT NULL AND birth_month IS NOT NULL'
+      : kind === 'win_back'
+        ? 'AND COALESCE(last_capture_at, created_at) <= ?'
+        : kind === 'loyalty'
+          ? 'AND capture_count > 1'
+          : '';
+  const params = kind === 'win_back' ? [businessId, cutoff] : [businessId];
   const rows = db.all(
     `SELECT id, full_name, phone_e164, birth_day, birth_month, offer_code, created_at
        FROM customers
       WHERE business_id = ?
         AND unsubscribed_at IS NULL
         AND whatsapp_marketing_consent = 1
-        ${needsBirthday ? 'AND birth_day IS NOT NULL AND birth_month IS NOT NULL' : ''}
+        ${filter}
       ORDER BY created_at DESC
       LIMIT ${Math.min(Math.max(limit, 1), 500)}`,
-    [businessId],
+    params,
   );
   return rows.map((r) => ({
     id: r.id as string,

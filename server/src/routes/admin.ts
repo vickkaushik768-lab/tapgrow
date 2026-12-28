@@ -11,7 +11,7 @@ import { refreshEntitlement, verifyPayment, rejectPayment, markPaidByAdmin, getP
 import { notify } from '../services/notifications';
 import { resolveUpiVpa } from '../services/payments/upi';
 import { customerStats, customersCsv, listCustomers, listWithdrawals, restoreCustomer } from '../services/customers';
-import { CAMPAIGN_KINDS, audienceFor, campaignPreview, createCampaign, listCampaigns, messageCostPaise, queueCampaign, queueForCampaign, renderMessage, recipientsFor, walletFor, creditWallet } from '../services/campaigns';
+import { CAMPAIGN_KINDS, audienceFor, campaignPreview, createCampaign, listCampaigns, messageCostPaise, queueCampaign, queueForCampaign, renderMessage, recipientsFor, walletFor, creditWallet, setWinbackDays, winbackDays } from '../services/campaigns';
 
 export function adminRouter(db: Db): Router {
   const router = Router();
@@ -568,7 +568,19 @@ export function adminRouter(db: Db): Router {
     const kind = String(req.query.kind || 'festival');
     if (!CAMPAIGN_KINDS.includes(kind as any)) throw badRequest('That is not a campaign kind.');
     if (!businessId) throw badRequest('Pick a business first.');
-    res.json({ audience: audienceFor(db, businessId, kind as any), kinds: CAMPAIGN_KINDS });
+    const lapsedDays = req.query.lapsedDays !== undefined ? Number(req.query.lapsedDays) : winbackDays(db, businessId);
+    if (!Number.isInteger(lapsedDays) || lapsedDays < 1 || lapsedDays > 3650) throw badRequest('The win-back window is a whole number of days, 1 to 3650.');
+    res.json({ audience: audienceFor(db, businessId, kind as any, { lapsedDays }), kinds: CAMPAIGN_KINDS, winbackDays: lapsedDays });
+  }));
+
+  router.put('/campaigns/settings', asyncHandler((req, res) => {
+    const input = z.object({ businessId: z.string().uuid(), winbackDays: z.number().int().min(1).max(3650) }).parse(req.body);
+    const days = setWinbackDays(db, input.businessId, input.winbackDays);
+    audit(db, {
+      actorId: req.user!.id, actorEmail: req.user!.email, action: 'campaign.settings_updated',
+      entityType: 'campaign_settings', entityId: input.businessId, businessId: input.businessId, metadata: { winbackDays: days },
+    });
+    res.json({ winbackDays: days });
   }));
 
   router.get('/campaigns', asyncHandler((req, res) => {
@@ -605,12 +617,13 @@ export function adminRouter(db: Db): Router {
         businessId: z.string().uuid(),
         kind: z.enum(CAMPAIGN_KINDS),
         body: z.string().trim().min(2).max(1024),
+        lapsedDays: z.number().int().min(1).max(3650).optional(),
       })
       .parse(req.body);
     const business = db.get('SELECT name FROM businesses WHERE id = ?', [input.businessId]);
     if (!business) throw notFound('Business not found.');
-    const audience = audienceFor(db, input.businessId, input.kind);
-    const recipients = recipientsFor(db, input.businessId, input.kind);
+    const audience = audienceFor(db, input.businessId, input.kind, { lapsedDays: input.lapsedDays });
+    const recipients = recipientsFor(db, input.businessId, input.kind, 200, { lapsedDays: input.lapsedDays });
     res.json({
       audience,
       count: audience.forKind,

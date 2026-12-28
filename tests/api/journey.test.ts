@@ -918,3 +918,65 @@ describe('message wallet and queue', () => {
     expect(denied.status).toBe(403);
   });
 });
+
+describe('win-back and loyalty mean what they say', () => {
+  it('filters win-back by the lapsed window, counts the no-visit group, and picks returning customers for loyalty', async () => {
+    await registerUser(h.agent, 'winback-owner@example.com');
+    const created = await createBusiness(h.agent, 'Winback Cafe');
+    const id = created.business.id as string;
+    const slug = created.page.slug as string;
+    await h.agent.post(`/api/businesses/${id}/billing/trial`).send({});
+    await h.agent.post(`/api/businesses/${id}/publish`).send({ published: true });
+
+    const capture = (phone: string, name: string) =>
+      request(h.app).post('/api/public/customers').send({ slug, fullName: name, phone, consent: { whatsapp: true } });
+
+    await capture('9876500401', 'Recent Visitor');
+    await capture('9876500402', 'Old Visitor');
+    await capture('9876500403', 'Repeat Visitor');
+    await capture('9876500403', 'Repeat Visitor'); // second capture: a recorded return
+    await capture('9876500404', 'Never Came Back');
+
+    // The old visitor last came in 60 days ago; the fourth was added 90 days ago and never captured
+    // again, so there is no recorded visit at all.
+    const old = h.db.get("SELECT id FROM customers WHERE phone_e164 = ?", ['+919876500402']);
+    h.db.run('UPDATE customers SET last_capture_at = ? WHERE id = ?', [new Date(Date.now() - 60 * 86400000).toISOString(), old.id]);
+    const never = h.db.get("SELECT id FROM customers WHERE phone_e164 = ?", ['+919876500404']);
+    h.db.run('UPDATE customers SET last_capture_at = NULL, created_at = ? WHERE id = ?', [
+      new Date(Date.now() - 90 * 86400000).toISOString(), never.id,
+    ]);
+
+    const admin = request.agent(h.app);
+    await admin.post('/api/auth/login').send(ADMIN);
+
+    const festival = await admin.get(`/api/admin/campaigns/audience?businessId=${id}&kind=festival`);
+    expect(festival.body.audience.forKind).toBe(4);
+
+    const winback = await admin.get(`/api/admin/campaigns/audience?businessId=${id}&kind=win_back&lapsedDays=30`);
+    expect(winback.body.audience.winbackDays).toBe(30);
+    // The 60-day-old visitor is lapsed, and so is the customer added 90 days ago with no visit since;
+    // the two recent captures are not.
+    expect(winback.body.audience.lapsed).toBe(2);
+    expect(winback.body.audience.lapsedWithoutVisit).toBe(1);
+    expect(winback.body.audience.forKind).toBe(2);
+
+    const wider = await admin.get(`/api/admin/campaigns/audience?businessId=${id}&kind=win_back&lapsedDays=3650`);
+    expect(wider.body.audience.lapsed).toBe(0);
+
+    const loyalty = await admin.get(`/api/admin/campaigns/audience?businessId=${id}&kind=loyalty`);
+    expect(loyalty.body.audience.returning).toBe(1);
+    expect(loyalty.body.audience.forKind).toBe(1);
+
+    const preview = await admin.post('/api/admin/campaigns/preview').send({
+      businessId: id, kind: 'win_back', body: 'Hi {{name}}', lapsedDays: 30,
+    });
+    expect(preview.body.count).toBe(2);
+    expect(preview.body.recipients.map((r: any) => r.name).sort()).toEqual(['Never Came Back', 'Old Visitor']);
+
+    const saved = await admin.put('/api/admin/campaigns/settings').send({ businessId: id, winbackDays: 45 });
+    expect(saved.status).toBe(200);
+    expect(saved.body.winbackDays).toBe(45);
+    const after = await admin.get(`/api/admin/campaigns/audience?businessId=${id}&kind=win_back`);
+    expect(after.body.audience.winbackDays).toBe(45);
+  });
+});

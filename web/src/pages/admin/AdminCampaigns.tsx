@@ -32,6 +32,10 @@ interface Audience {
   reachable: number;
   forKind: number;
   kindNeedsBirthday: boolean;
+  winbackDays: number;
+  lapsed: number;
+  lapsedWithoutVisit: number;
+  returning: number;
 }
 
 interface Recipient {
@@ -46,6 +50,8 @@ export default function AdminCampaigns() {
   const businesses = useApiData<{ businesses: any[] }>('/api/admin/businesses?limit=200');
   const [businessId, setBusinessId] = useState('');
   const [kind, setKind] = useState<Kind>('festival');
+  const [lapsedDays, setLapsedDays] = useState('30');
+  const [windowLoadedFor, setWindowLoadedFor] = useState('');
   const [occasion, setOccasion] = useState('Diwali');
   const [name, setName] = useState('Diwali greeting');
   const [body, setBody] = useState('Hi {{name}}, {{business}} wishes you a happy Diwali. Show this message for {{offer}} off your next order.');
@@ -71,9 +77,18 @@ export default function AdminCampaigns() {
     let alive = true;
     void (async () => {
       try {
-        const res = await api.get<{ audience: Audience }>(`/api/admin/campaigns/audience?businessId=${businessId}&kind=${kind}`);
+        const storedWindow = windowLoadedFor === businessId;
+        const query = `/api/admin/campaigns/audience?businessId=${businessId}&kind=${kind}${storedWindow ? `&lapsedDays=${lapsedDays}` : ''}`;
+        const res = await api.get<{ audience: Audience; winbackDays: number }>(query);
         const w = await api.get<{ wallet: any }>(`/api/admin/whatsapp/wallet?businessId=${businessId}`);
-        if (alive) { setAudience(res.audience); setWallet(w.wallet); }
+        if (alive) {
+          setAudience(res.audience);
+          setWallet(w.wallet);
+          if (!storedWindow) {
+            setLapsedDays(String(res.winbackDays));
+            setWindowLoadedFor(businessId);
+          }
+        }
       } catch {
         if (alive) setAudience(null);
       }
@@ -81,7 +96,7 @@ export default function AdminCampaigns() {
     return () => {
       alive = false;
     };
-  }, [businessId, kind]);
+  }, [businessId, kind, lapsedDays, windowLoadedFor]);
 
   useEffect(() => {
     setPreview(null);
@@ -91,7 +106,7 @@ export default function AdminCampaigns() {
     setBusy(true);
     setError(null);
     try {
-      const res = await api.post<{ count: number; recipients: Recipient[] }>('/api/admin/campaigns/preview', { businessId, kind, body });
+      const res = await api.post<{ count: number; recipients: Recipient[] }>('/api/admin/campaigns/preview', { businessId, kind, body, lapsedDays: Number(lapsedDays) });
       setPreview(res);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Could not build the preview.');
@@ -111,6 +126,16 @@ export default function AdminCampaigns() {
       setError(err instanceof ApiError ? err.message : 'Could not save the draft.');
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function saveWindow(days: number) {
+    try {
+      const saved = await api.put<{ winbackDays: number }>('/api/admin/campaigns/settings', { businessId, winbackDays: days });
+      setLapsedDays(String(saved.winbackDays));
+      toast.push(`Win-back window saved: ${saved.winbackDays} days.`, 'success');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not save the win-back window.');
     }
   }
 
@@ -207,6 +232,37 @@ export default function AdminCampaigns() {
                 </div>
               ))}
             </div>
+            {kind === 'win_back' ? (
+              <div className="mt-4 flex flex-wrap items-end gap-2 rounded-xl border border-hairline bg-white px-3 py-3">
+                <Field label="Lapsed after" hint="Days since the last recorded visit.">
+                  <Input
+                    value={lapsedDays}
+                    onChange={(e) => setLapsedDays(e.target.value)}
+                    className="w-24"
+                    aria-label="Win-back window in days"
+                  />
+                </Field>
+                <Button size="sm" variant="secondary" onClick={() => void saveWindow(Number(lapsedDays))}>Save window</Button>
+                <p className="text-xs text-muted">
+                  {audience ? `${audience.lapsed} of ${audience.reachable} reachable customers have not been back in ${lapsedDays} days.` : ''}
+                </p>
+              </div>
+            ) : null}
+
+            {kind === 'win_back' && audience && audience.lapsedWithoutVisit > 0 ? (
+              <p className="mt-3 rounded-xl bg-sand/60 px-3 py-2 text-xs text-muted">
+                {audience.lapsedWithoutVisit} of those {audience.lapsed} have no recorded visit at all. They count as lapsed from when
+                they were added, and they are the weakest case for a win-back: there is no evidence they ever came in.
+              </p>
+            ) : null}
+
+            {kind === 'loyalty' && audience ? (
+              <p className="mt-3 rounded-xl bg-sand/60 px-3 py-2 text-xs text-muted">
+                {audience.returning} of {audience.reachable} reachable customers have been captured more than once, which is the only
+                evidence of a return this product records.
+              </p>
+            ) : null}
+
             {audience && audience.total > audience.reachable ? (
               <p className="mt-3 text-xs text-muted">
                 {audience.total} captured, {audience.reachable} may be messaged on WhatsApp. The rest ticked nothing, ticked SMS
