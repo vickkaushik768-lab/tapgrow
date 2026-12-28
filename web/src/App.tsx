@@ -53,6 +53,7 @@ const AdminOrders = lazy(() => import('./pages/admin/AdminOrders'));
 const AdminUsers = lazy(() => import('./pages/admin/AdminUsers'));
 const AdminTickets = lazy(() => import('./pages/admin/AdminTickets'));
 const AdminFeedback = lazy(() => import('./pages/admin/AdminFeedback'));
+const RedeemPage = lazy(() => import('./pages/app/Redeem'));
 const AdminAudit = lazy(() => import('./pages/admin/AdminAudit'));
 const AdminSettings = lazy(() => import('./pages/admin/AdminSettings'));
 
@@ -119,6 +120,7 @@ export default function App() {
             <Route path="help" element={<HelpPage />} />
             <Route path="feedback" element={<FeedbackPage />} />
             <Route path="customers" element={<CustomersPage />} />
+            <Route path="redeem" element={<RedeemPage />} />
           </Route>
           <Route path="/app/onboarding" element={<Onboarding />} />
         </Route>

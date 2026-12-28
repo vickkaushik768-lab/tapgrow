@@ -55,6 +55,35 @@ function Glyph({ name }: { name: string }) {
 }
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+/**
+ * The photographs a page opens on when the owner has not given one, by world. A set per world rather
+ * than one picture, because one picture per kind makes every shop of that kind look like the same
+ * shop. Same licence note as every other image: see web/public/worlds/CREDITS.md.
+ */
+const WORLD_PHOTOS: Record<string, string[]> = {
+  cafe: ['/worlds/cafe-1.jpg', '/worlds/cafe-2.jpg', '/worlds/cafe-3.jpg', '/worlds/cafe-4.jpg', '/worlds/cafe-5.jpg', '/worlds/cafe-6.jpg'],
+  restaurant: ['/worlds/restaurant-1.jpg', '/worlds/restaurant-2.jpg', '/worlds/restaurant-3.jpg', '/worlds/restaurant-4.jpg', '/worlds/restaurant-5.jpg', '/worlds/restaurant-6.jpg'],
+  salon: ['/worlds/salon-1.jpg', '/worlds/salon-2.jpg', '/worlds/salon-3.jpg', '/worlds/salon-4.jpg', '/worlds/salon-5.jpg', '/worlds/salon-6.jpg'],
+  gym: ['/worlds/gym-1.jpg', '/worlds/gym-2.jpg', '/worlds/gym-3.jpg', '/worlds/gym-4.jpg', '/worlds/gym-5.jpg', '/worlds/gym-6.jpg'],
+  common: ['/worlds/common-1.jpg', '/worlds/common-2.jpg', '/worlds/common-3.jpg', '/worlds/common-4.jpg', '/worlds/common-5.jpg', '/worlds/common-6.jpg'],
+};
+
+/**
+ * Which photograph of the world a given business opens on. A hash of the business's own id, so the
+ * page is stable: the same shop shows the same room on every visit, on every device, and after every
+ * deploy. FNV-1a because it is a few lines, needs no dependency, and spreads three or four slots.
+ */
+function photoFor(world: string, businessId: string, slug: string): string {
+  const set = WORLD_PHOTOS[world] || WORLD_PHOTOS.common;
+  const key = businessId || slug;
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < key.length; i++) {
+    hash ^= key.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return set[hash % set.length];
+}
 /** Monday first, the way an Indian shopkeeper writes it. */
 const DISPLAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
 
@@ -64,6 +93,19 @@ const QUICK_LABEL: Record<string, string> = {
   whatsapp: 'WhatsApp',
   phone: 'Call the shop',
 };
+
+/**
+ * A call button on a desktop does nothing: there is no dialler behind tel:, so the tap is silently
+ * swallowed. Print the number in the button itself, so a reader on a laptop can dial it or copy it,
+ * and a reader on a phone still sees one tap. The number is the business's own public number.
+ */
+function dialLabel(url: string): string {
+  const raw = url.replace(/^tel:/i, '').trim();
+  const digits = raw.replace(/[^\d+]/g, '').replace(/^\+/, '');
+  if (digits.length === 12 && digits.startsWith('91')) return `+91 ${digits.slice(2, 7)} ${digits.slice(7)}`;
+  if (digits.length === 10) return `${digits.slice(0, 5)} ${digits.slice(5)}`;
+  return raw || 'Call the shop';
+}
 
 /**
  * The clock and the countdown, in their own component so the page around them does not re-render
@@ -143,6 +185,7 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {
   const [data, setData] = useState<Landing | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showHours, setShowHours] = useState(false);
+  const [heroFailed, setHeroFailed] = useState(false);
   const [menuAt, setMenuAt] = useState<number | null>(null);
   const viewerRef = React.useRef<HTMLDivElement | null>(null);
   const closeRef = React.useRef<HTMLButtonElement | null>(null);
@@ -157,6 +200,7 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {
   const pinchRef = React.useRef<{ distance: number; zoom: number } | null>(null);
   const panRef = React.useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
   const [showFeedback, setShowFeedback] = useState(false);
+  const feedbackRef = React.useRef<HTMLElement | null>(null);
   const [feedback, setFeedback] = useState({ name: '', phone: '', rating: 0, message: '' });
   const [feedbackBusy, setFeedbackBusy] = useState(false);
   const [feedbackDone, setFeedbackDone] = useState(false);
@@ -277,6 +321,23 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {
     }
   }
 
+  /**
+   * On a phone the panel opens below the button that opened it, out of sight, so the tap looks like
+   * it did nothing. Opening it scrolls it into view; closing it leaves the reader where they are.
+   */
+  function toggleFeedback() {
+    setShowFeedback((open) => {
+      const next = !open;
+      if (next) {
+        window.setTimeout(() => {
+          feedbackRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          feedbackRef.current?.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true });
+        }, 60);
+      }
+      return next;
+    });
+  }
+
   async function share() {
     const url = window.location.origin + `/b/${data?.business.slug}`;
     try {
@@ -365,13 +426,20 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {
       : status?.open && status.todayClose ? { value: status.todayClose.replace(':00', ''), label: 'closes today' } : null,
   ].filter(Boolean).filter((stat, index, all) => all.findIndex((other) => other!.value === stat!.value && other!.label === stat!.label) === index) as { value: string; label: string }[];
 
+  // The owner's own photograph first. Without one, the room this kind of business is, so a shop that
+  // has never uploaded a picture opens on somewhere rather than on a coloured rectangle; and if even
+  // that cannot load, the typographic plate, which is designed rather than empty.
+  const categoryPhoto = photoFor(world, data.business.id, data.business.slug);
+  const heroSrc = data.coverImageUrl || categoryPhoto;
+  const heroIsOwn = Boolean(data.coverImageUrl);
+
   function step(direction: -1 | 1) {
     setMenuAt((at) => (at === null ? null : Math.min(menuImages.length - 1, Math.max(0, at + direction))));
   }
 
   return (
     <div
-      className={`pp pp--${world}${data.coverImageUrl ? '' : ' pp--nophoto'}`}
+      className={`pp pp--${world}${heroSrc && !heroFailed ? '' : ' pp--nophoto'}`}
       style={{
         '--pp-accent': accent.accent,
         '--pp-accent-soft': accent.soft,
@@ -385,12 +453,22 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {
       ) : null}
 
       <div className="pp-shell">
-        {/* The business's own photograph, or a plate in its accent when it has none. */}
-        <header className={`pp-hero${data.coverImageUrl ? '' : ' pp-hero--plate'}`}>
-          {data.coverImageUrl ? (
+        {/* The business's own photograph, then a photograph of the kind of room it is, then a plate in
+            its accent if even that cannot load. */}
+        <header className={`pp-hero${heroSrc && !heroFailed ? '' : ' pp-hero--plate'}`}>
+          {heroSrc && !heroFailed ? (
             <>
-              <img src={data.coverImageUrl} alt="" fetchPriority="high" decoding="async" width={800} height={600} />
+              <img
+                src={heroSrc}
+                alt=""
+                fetchPriority="high"
+                decoding="async"
+                width={1400}
+                height={880}
+                onError={() => setHeroFailed(true)}
+              />
               <span className="pp-hero__fade" aria-hidden="true" />
+              {heroIsOwn ? null : <span className="pp-hero__credit" aria-hidden="true" />}
             </>
           ) : (
             <div className="pp-hero__monogram" aria-hidden="true">{initials}</div>
@@ -455,11 +533,11 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {
               </address>
             ) : null}
             {quick.length > 0 ? (
-              <nav className="pp-quick" aria-label="Quick actions">
+              <nav className={`pp-quick${quick.length === 1 ? ' pp-quick--single' : ''}`} aria-label="Quick actions">
                 {quick.map((d) => (
                   <a key={d.id} href={d.url} onClick={() => countClick(d)}>
                     <Glyph name={d.kind} />
-                    {world === 'gym' && d.kind === 'phone' ? 'Call' : QUICK_LABEL[d.kind] ?? d.label}
+                    {d.kind === 'phone' ? dialLabel(d.url) : QUICK_LABEL[d.kind] ?? d.label}
                   </a>
                 ))}
               </nav>
@@ -570,7 +648,7 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {
               Share this page
             </button>
             {data.feedbackEnabled ? (
-              <button type="button" onClick={() => setShowFeedback((v) => !v)} aria-expanded={showFeedback}>
+              <button type="button" onClick={toggleFeedback} aria-expanded={showFeedback}>
                 <Glyph name="message" />
                 Private feedback
               </button>
@@ -579,7 +657,7 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {
         </section>
 
         {showFeedback ? (
-          <section className="pp-section pp-section--feedback">
+          <section className="pp-section pp-section--feedback" ref={feedbackRef}>
             <div className="pp-card">
               {feedbackDone ? (
                 <div style={{ textAlign: 'center' }}>

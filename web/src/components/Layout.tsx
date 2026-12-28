@@ -25,6 +25,10 @@ export function PublicLayout() {
   const location = useLocation();
   useEffect(() => setOpen(false), [location.pathname]);
 
+  // The demo is a business page rendered inside this marketing chrome. That page brings its own
+  // dark footer, so the marketing footer's top margin left a band of page background between them.
+  const embeddedPage = location.pathname === '/demo';
+
   const links = [
     { to: '/how-it-works', label: 'How it works' },
     { to: '/features', label: 'Features' },
@@ -79,7 +83,7 @@ export function PublicLayout() {
       <main className="flex-1">
         <Outlet />
       </main>
-      <footer className="mt-20 border-t border-hairline bg-ink text-cream/70">
+      <footer className={`${embeddedPage ? '' : 'mt-20 '}border-t border-hairline bg-ink text-cream/70`}>
         <div className="container-page grid gap-10 py-14 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <Brand tone="light" />

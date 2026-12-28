@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { api, ApiError } from '../lib/api';
 import { nationalMobile } from '../../../shared/phone';
 import { Button, Checkbox, Field, Input, Select } from './ui';
+import { TicketCard, type Ticket } from './TicketCard';
 
 /**
  * The capture form on a business's public page, and the way back out of it.
@@ -28,6 +29,36 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const DAYS = Array.from({ length: 31 }, (_, i) => i + 1);
 
 type Mode = 'closed' | 'form' | 'saved' | 'remove' | 'removed';
+
+/**
+ * The ticket this device is holding, by page.
+ *
+ * It lives in localStorage rather than in the form's state because the point of it is to survive a
+ * reload: a customer who leaves a number and comes back must see their ticket, not an empty form
+ * inviting them to collect another code. It is a code, not a credential - anyone who reads it can
+ * only show it at the counter, which is what it is for.
+ */
+function ticketKey(slug: string): string {
+  return `tg.ticket.${slug}`;
+}
+
+function readTicketCode(slug: string): string | null {
+  try {
+    const value = localStorage.getItem(ticketKey(slug));
+    return value && value.length >= 4 ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeTicketCode(slug: string, code: string | null): void {
+  try {
+    if (code) localStorage.setItem(ticketKey(slug), code);
+    else localStorage.removeItem(ticketKey(slug));
+  } catch {
+    /* storage is unavailable; the ticket still shows for this visit */
+  }
+}
 
 export interface CardOffer {
   percent: number;
@@ -60,6 +91,8 @@ export function CaptureCard({
   const [savedOffer, setSavedOffer] = useState<{ code: string; percent: number } | null>(null);
   const [removePhone, setRemovePhone] = useState('');
   const [removedMessage, setRemovedMessage] = useState<string>('');
+  const [ticket, setTicket] = useState<Ticket | null>(null);
+  const [ticketChecked, setTicketChecked] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -71,6 +104,33 @@ export function CaptureCard({
       alive = false;
     };
   }, []);
+
+  // A returning visitor sees their ticket, not the form. The code is read from this device only;
+  // the server answers with the ticket's state and nothing about the person holding it.
+  useEffect(() => {
+    const code = readTicketCode(slug);
+    if (!code) {
+      setTicketChecked(true);
+      return;
+    }
+    let alive = true;
+    fetch(`/api/public/ticket?slug=${encodeURIComponent(slug)}&code=${encodeURIComponent(code)}`)
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(String(res.status)))))
+      .then((body: { ticket: Ticket }) => {
+        if (!alive) return;
+        setTicket(body.ticket);
+        setTicketChecked(true);
+      })
+      .catch(() => {
+        if (!alive) return;
+        // The server does not know that code any more: forget it and let the form open.
+        writeTicketCode(slug, null);
+        setTicketChecked(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [slug]);
 
   function reloadPolicy() {
     setPolicyFailed(false);
@@ -124,7 +184,7 @@ export function CaptureCard({
     setBusy(true);
     setError(null);
     try {
-      const res = await api.post<{ message: string; offer?: { code: string; percent: number } | null }>('/api/public/customers', {
+      const res = await api.post<{ message: string; offer?: Ticket | null }>('/api/public/customers', {
         slug,
         fullName,
         phone,
@@ -135,6 +195,10 @@ export function CaptureCard({
       });
       setSavedMessage(res.message);
       setSavedOffer(res.offer ?? null);
+      if (res.offer?.code) {
+        writeTicketCode(slug, res.offer.code);
+        setTicket(res.offer as Ticket);
+      }
       setMode('saved');
       // The number stays for the removal link on the saved screen; the tick does not survive.
       setConsent({ whatsapp: false, sms: false });
@@ -158,6 +222,37 @@ export function CaptureCard({
     } finally {
       setBusy(false);
     }
+  }
+
+  // The ticket is the whole card once this device holds one: no form, no "thank you", no offer
+  // headline asking them to collect what they already have.
+  if (ticket) {
+    return (
+      <div className="pp-capture-wrap">
+        <TicketCard
+          slug={slug}
+          businessName={businessName}
+          ticket={ticket}
+          offerLine={offerLine}
+          onUseDifferentNumber={() => {
+            writeTicketCode(slug, null);
+            setTicket(null);
+            setSavedOffer(null);
+            setMode('closed');
+          }}
+        />
+        <button
+          type="button"
+          onClick={() => {
+            setError(null);
+            setMode('remove');
+          }}
+          className="pp-out"
+        >
+          Already on this list and want out? Ask to be removed
+        </button>
+      </div>
+    );
   }
 
   if (mode === 'saved') {
@@ -332,7 +427,9 @@ export function CaptureCard({
                         ))}
                       </select>
                     </div>
-                    <p className="pp-field__msg" style={{ color: 'var(--pp-muted)' }}>Day and month only. No year, so no age.</p>
+                    {/* The privacy point of the form, so it is read at body weight rather than as a
+                        grey afterthought: muted sand on the accent card measured 1.55:1. */}
+                    <p className="pp-field__note">Day and month only. No year, so no age.</p>
                   </div>
                 </div>
 

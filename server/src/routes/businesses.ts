@@ -38,6 +38,81 @@ export function businessRouter(db: Db): Router {
   const router = Router();
   router.use(requireAuth);
 
+  /**
+   * The counter screen: one code, the person it belongs to, and whether it can be used.
+   *
+   * A code is only unique inside a business, so a lookup returns every business holding it and this
+   * guard picks the one the signed-in person may see. Nothing is disclosed before that check: a code
+   * that exists at another business answers exactly like a code that does not exist.
+   */
+  function ticketFor(req: any, code: string) {
+    const normalized = normalizeCode(code);
+    if (normalized.length !== 6) throw notFound('No ticket has that code.');
+    for (const candidate of findTicket(db, normalized)) {
+      if (getBusinessAccess(db, candidate.business.id as string, req.user)) return candidate;
+    }
+    throw notFound('No ticket has that code.');
+  }
+
+  function ticketPayload(found: ReturnType<typeof ticketFor>) {
+    const c = found.customer;
+    return {
+      code: found.ticket.code,
+      state: found.ticket.state,
+      percent: found.ticket.percent,
+      issuedAt: found.ticket.issuedAt,
+      expiresAt: found.ticket.expiresAt,
+      redeemedAt: found.ticket.redeemedAt,
+      business: { id: found.business.id, name: found.business.name },
+      customer: {
+        id: c.id,
+        name: c.full_name,
+        // The number the code belongs to. The shop reads it off the screen and compares it with the
+        // phone in the customer's hand, which is what makes a forwarded code useless in practice.
+        phone: c.phone_e164,
+        phoneRaw: c.phone_raw,
+      },
+    };
+  }
+
+  router.get('/redeem', asyncHandler((req, res) => {
+    res.json({ ticket: ticketPayload(ticketFor(req, String(req.query.code || ''))) });
+  }));
+
+  router.post('/redeem', asyncHandler((req, res) => {
+    const code = String((req.body?.code ?? '') as string);
+    const found = ticketFor(req, code);
+    const ticket = redeemTicket(db, {
+      businessId: found.business.id as string,
+      customerId: found.customer.id as string,
+      now: nowIso(),
+    });
+    audit(db, {
+      actorId: req.user!.id, actorEmail: req.user!.email, action: 'offer.redeemed', entityType: 'customer',
+      entityId: found.customer.id as string, businessId: found.business.id as string, metadata: { code: found.ticket.code },
+    });
+    res.json({ ticket: { ...ticketPayload(found), ...ticket, customer: ticketPayload(found).customer, business: ticketPayload(found).business } });
+  }));
+
+  /**
+   * The owner's reset. It clears the ticket so this number can be given a new one next month, and it
+   * is deliberately the only way a used code ever comes back.
+   */
+  router.post('/redeem/reset', asyncHandler((req, res) => {
+    const found = ticketFor(req, String((req.body?.code ?? '') as string));
+    resetTicket(db, {
+      businessId: found.business.id as string,
+      customerId: found.customer.id as string,
+      now: nowIso(),
+    });
+    audit(db, {
+      actorId: req.user!.id, actorEmail: req.user!.email, action: 'offer.reset', entityType: 'customer',
+      entityId: found.customer.id as string, businessId: found.business.id as string, metadata: { code: found.ticket.code },
+    });
+    res.json({ ok: true });
+  }));
+
+
   const entitled = (req: any, res: any, next: any) => {
     const { business } = businessAccess(req);
     if (business.status === 'suspended') return next(forbidden('This business is suspended. Contact support.'));
@@ -558,80 +633,6 @@ export function businessRouter(db: Db): Router {
       entityId: req.params.imageId, businessId: req.params.businessId, metadata: { key: removed?.storage_key },
     });
     res.json({ ok: true, menuImages: listMenuImages(db, req.params.businessId) });
-  }));
-
-  /**
-   * The counter screen: one code, the person it belongs to, and whether it can be used.
-   *
-   * A code is only unique inside a business, so a lookup returns every business holding it and this
-   * guard picks the one the signed-in person may see. Nothing is disclosed before that check: a code
-   * that exists at another business answers exactly like a code that does not exist.
-   */
-  function ticketFor(req: any, code: string) {
-    const normalized = normalizeCode(code);
-    if (normalized.length !== 6) throw notFound('No ticket has that code.');
-    for (const candidate of findTicket(db, normalized)) {
-      if (getBusinessAccess(db, candidate.business.id as string, req.user)) return candidate;
-    }
-    throw notFound('No ticket has that code.');
-  }
-
-  function ticketPayload(found: ReturnType<typeof ticketFor>) {
-    const c = found.customer;
-    return {
-      code: found.ticket.code,
-      state: found.ticket.state,
-      percent: found.ticket.percent,
-      issuedAt: found.ticket.issuedAt,
-      expiresAt: found.ticket.expiresAt,
-      redeemedAt: found.ticket.redeemedAt,
-      business: { id: found.business.id, name: found.business.name },
-      customer: {
-        id: c.id,
-        name: c.full_name,
-        // The number the code belongs to. The shop reads it off the screen and compares it with the
-        // phone in the customer's hand, which is what makes a forwarded code useless in practice.
-        phone: c.phone_e164,
-        phoneRaw: c.phone_raw,
-      },
-    };
-  }
-
-  router.get('/redeem', asyncHandler((req, res) => {
-    res.json({ ticket: ticketPayload(ticketFor(req, String(req.query.code || ''))) });
-  }));
-
-  router.post('/redeem', asyncHandler((req, res) => {
-    const code = String((req.body?.code ?? '') as string);
-    const found = ticketFor(req, code);
-    const ticket = redeemTicket(db, {
-      businessId: found.business.id as string,
-      customerId: found.customer.id as string,
-      now: nowIso(),
-    });
-    audit(db, {
-      actorId: req.user!.id, actorEmail: req.user!.email, action: 'offer.redeemed', entityType: 'customer',
-      entityId: found.customer.id as string, businessId: found.business.id as string, metadata: { code: found.ticket.code },
-    });
-    res.json({ ticket: { ...ticketPayload(found), ...ticket, customer: ticketPayload(found).customer, business: ticketPayload(found).business } });
-  }));
-
-  /**
-   * The owner's reset. It clears the ticket so this number can be given a new one next month, and it
-   * is deliberately the only way a used code ever comes back.
-   */
-  router.post('/redeem/reset', asyncHandler((req, res) => {
-    const found = ticketFor(req, String((req.body?.code ?? '') as string));
-    resetTicket(db, {
-      businessId: found.business.id as string,
-      customerId: found.customer.id as string,
-      now: nowIso(),
-    });
-    audit(db, {
-      actorId: req.user!.id, actorEmail: req.user!.email, action: 'offer.reset', entityType: 'customer',
-      entityId: found.customer.id as string, businessId: found.business.id as string, metadata: { code: found.ticket.code },
-    });
-    res.json({ ok: true });
   }));
 
   /**

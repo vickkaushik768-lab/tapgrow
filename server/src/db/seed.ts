@@ -23,21 +23,23 @@ export function seedDemo(db: Db, opts: { adminEmail?: string; adminPassword?: st
       name: 'Royal Cafe', category: 'cafe',
       description: 'A slow-brew coffee room in the heart of Patna. Single-origin beans, a quiet courtyard, and breakfast served until noon.',
       address: '12 Boring Road, Patna, Bihar 800001', phone: '+919876500001',
-      instagram: 'https://instagram.com/royalcafe', google: 'https://g.page/r/royalcafe-demo/review',
-      website: 'https://royalcafe.example.com', headline: 'Coffee worth slowing down for.',
+      // No review link, website or Instagram on the sample business: a demo button that leads to a
+      // placeholder account is the first thing a prospective owner taps, and it fails.
+      instagram: null as string | null, google: null as string | null,
+      website: null as string | null, headline: 'Coffee worth slowing down for.',
     },
     {
       name: 'Sharma Salon', category: 'salon',
       description: 'Unisex salon for cuts, colour and bridal styling. Walk in or book on WhatsApp.',
       address: '5 Fraser Road, Patna, Bihar 800001', phone: '+919876500002',
-      instagram: 'https://instagram.com/sharmasalon', google: 'https://g.page/r/sharma-salon-demo/review',
+      instagram: null as string | null, google: null as string | null,
       website: null, headline: 'Look sharp. Feel settled.',
     },
     {
       name: 'City Dental Clinic', category: 'clinic',
       description: 'Family dentistry, same-day appointments, digital X-rays on site.',
       address: '88 Exhibition Road, Patna, Bihar 800001', phone: '+919876500003',
-      instagram: null, google: 'https://g.page/r/city-dental-demo/review',
+      instagram: null, google: null as string | null,
       website: null, headline: 'Dental care without the waiting room.',
     },
   ];
@@ -63,7 +65,6 @@ export function seedDemo(db: Db, opts: { adminEmail?: string; adminPassword?: st
     ]);
     const dests = [
       demo.google ? { kind: 'google_review', label: 'Leave a Google review', url: demo.google } : null,
-      demo.instagram ? { kind: 'instagram', label: 'Instagram', url: demo.instagram } : null,
       { kind: 'whatsapp', label: 'WhatsApp us', url: `https://wa.me/${(demo.phone || '').replace(/[^\d]/g, '')}` },
       demo.website ? { kind: 'website', label: 'Website', url: demo.website } : null,
     ].filter(Boolean) as { kind: string; label: string; url: string }[];
