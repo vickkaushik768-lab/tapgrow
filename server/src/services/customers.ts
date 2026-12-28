@@ -5,7 +5,7 @@ import {
   CONSENT_CHANNELS, CONSENT_NOTICE, CONSENT_POLICY_VERSION, WITHDRAWAL_NOTICE, WITHDRAWAL_POLICY_VERSION,
   consentCopy, consentHash, withdrawalHash, type ConsentChannel,
 } from './consent';
-import { issueOfferCode, type CaptureOffer } from './offers';
+import { issueTicket, ticketFromRow, type CaptureOffer, type OfferTicket } from './offers';
 import { normalizeIndianMobile } from '../../../shared/phone';
 
 export { normalizeIndianMobile };
@@ -50,6 +50,8 @@ export interface CaptureInput {
   consent: Partial<Record<ConsentChannel, boolean>>;
   /** The offer live at this moment, copied onto the evidence so a later change cannot rewrite it. */
   offer?: CaptureOffer | null;
+  /** How long a ticket lasts at this business. */
+  expiryDays?: number;
   ipHash: string | null;
   userAgent: string | null;
 }
@@ -147,16 +149,36 @@ export function captureCustomer(db: Db, input: CaptureInput): CaptureResult {
 
     const blocked = Boolean(existing.unsubscribed_at);
 
-    // Evidence for every channel on every capture, granted or declined. A repeat visit that leaves
-    // a box empty is itself a record that the box was offered and not taken.
+    // Evidence is written when it says something new. A customer who submits the same number again
+    // with the same boxes has already told us this, and a second identical row would turn a repeat
+    // visit into a stack of copies that says the person agreed twice. A changed tick, a first
+    // capture, or a different offer wording still gets its own row.
+    const previous = db.all(
+      `SELECT channel, granted, offer_text, offer_percent FROM customer_consents
+        WHERE customer_id = ? ORDER BY created_at DESC LIMIT 8`,
+      [existing.id],
+    ) as Row[];
+    const latest = new Map<string, Row>();
+    for (const row of previous) {
+      if (!latest.has(String(row.channel))) latest.set(String(row.channel), row);
+    }
     for (const channel of CONSENT_CHANNELS) {
+      const granted = !blocked && wanted.includes(channel);
+      const last = latest.get(channel);
+      const same = Boolean(
+        last
+        && Number(last.granted) === (granted ? 1 : 0)
+        && String(last.offer_text ?? '') === (input.offer?.text ?? '')
+        && Number(last.offer_percent ?? 0) === Number(input.offer?.percent ?? 0),
+      );
+      if (same) continue;
       recordConsent(db, {
         customerId: existing.id as string,
         businessId: input.businessId,
         channel,
         // A removed customer who ticks a box is refused, and the evidence must say refused. The
         // flags already hold at zero; this keeps the evidence from claiming the opposite.
-        granted: !blocked && wanted.includes(channel),
+        granted,
         source: 'qr_page',
         offer: input.offer ?? null,
         ipHash: input.ipHash,
@@ -189,10 +211,12 @@ export function captureCustomer(db: Db, input: CaptureInput): CaptureResult {
     // cannot be used to tell those apart. A removed customer keeps the code they already had, and
     // the response says nothing about which of those this was.
     const offer = input.offer
-      ? issueOfferCode(db, {
+      ? issueTicket(db, {
           businessId: input.businessId,
           customerId: existing.id as string,
           percent: input.offer.percent,
+          expiryDays: input.expiryDays ?? 7,
+          now,
         })
       : null;
 

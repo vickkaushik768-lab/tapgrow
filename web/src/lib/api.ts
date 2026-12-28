@@ -1,3 +1,5 @@
+import { readSessionToken } from './session';
+
 export class ApiError extends Error {
   status: number;
   code: string;
@@ -11,11 +13,16 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(path, {
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json', ...(init.headers || {}) },
-    ...init,
-  });
+  // The cookie authenticates in a browser; the token authenticates in the Android shell, where the
+  // cookie jar may not have survived the process. Sending both is harmless: the server reads the
+  // header first and falls back to the cookie.
+  const token = readSessionToken();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...((init.headers as Record<string, string>) || {}),
+  };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(path, { ...init, credentials: 'include', headers });
   const contentType = res.headers.get('content-type') || '';
   const body = contentType.includes('application/json') ? await res.json() : await res.text();
   if (!res.ok) {

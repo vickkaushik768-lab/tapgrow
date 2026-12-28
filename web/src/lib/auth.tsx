@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { api, ApiError } from './api';
+import { clearSessionToken, readSessionToken, writeSessionToken } from './session';
 
 export interface User {
   id: string;
@@ -31,6 +32,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // "signed out". Only a 401 (or a 200 with no user) means the session is gone; anything else
     // is the server not being ready yet, so wait through the boot window rather than dropping
     // the user on the sign-in screen and making them sign in again for nothing.
+    // A token kept from an earlier run means this is a cold start in the Android shell: put the
+    // cookie back before asking who we are, so downloads and PDFs keep working too.
+    if (readSessionToken()) {
+      try {
+        await api.post('/api/auth/session');
+      } catch {
+        /* an expired or revoked token simply fails here, and the check below decides */
+      }
+    }
     const waits = [1500, 3000, 5000, 8000, 12000, 15000];
     for (let attempt = 0; ; attempt += 1) {
       try {
@@ -40,6 +50,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } catch (err) {
         const status = err instanceof ApiError ? err.status : 0;
         if (status === 401 || status === 403) {
+          // A token the server no longer accepts must not be kept and retried forever.
+          clearSessionToken();
           setUser(null);
           break;
         }
@@ -58,20 +70,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [refresh]);
 
   const login = useCallback(async (email: string, password: string) => {
-    const res = await api.post<{ user: User }>('/api/auth/login', { email, password });
+    const res = await api.post<{ user: User; token?: string }>('/api/auth/login', { email, password });
+    writeSessionToken(res.token);
     setUser(res.user);
     return res.user;
   }, []);
 
   const register = useCallback(async (input: { email: string; password: string; fullName: string }) => {
-    const res = await api.post<{ user: User }>('/api/auth/register', input);
+    const res = await api.post<{ user: User; token?: string }>('/api/auth/register', input);
+    writeSessionToken(res.token);
     setUser(res.user);
     return res.user;
   }, []);
 
   const logout = useCallback(async () => {
-    await api.post('/api/auth/logout');
-    setUser(null);
+    try {
+      await api.post('/api/auth/logout');
+    } finally {
+      // Both credentials go, whatever the server said: a failed logout that leaves the token
+      // behind would sign the same person back in on the next cold start.
+      clearSessionToken();
+      setUser(null);
+    }
   }, []);
 
   const value = useMemo(() => ({ user, loading, login, register, logout, refresh }), [user, loading, login, register, logout, refresh]);

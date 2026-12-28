@@ -20,6 +20,8 @@ declare global {
     interface Request {
       user?: SessionUser;
       sessionId?: string;
+      /** The raw session token this request authenticated with, from the cookie or the header. */
+      sessionToken?: string;
     }
   }
 }
@@ -55,7 +57,25 @@ export function destroyAllSessions(db: Db, profileId: string) {
   db.run('UPDATE sessions SET revoked_at = ? WHERE profile_id = ? AND revoked_at IS NULL', [nowIso(), profileId]);
 }
 
-function userFromCookie(db: Db, token: string | undefined): { user: SessionUser; sessionId: string } | null {
+/**
+ * The token a request carries.
+ *
+ * The browser sends the cookie. The Android shell sends the same token in an Authorization header,
+ * because a WebView's cookie jar is not written to disk before the process dies and a cold start
+ * would otherwise land on the sign-in screen. Both are the same session row and the same token hash,
+ * so every permission check downstream is unchanged.
+ */
+export function sessionTokenFrom(req: Request): string | undefined {
+  const header = req.headers?.authorization;
+  if (typeof header === 'string') {
+    const match = /^Bearer\s+(.+)$/i.exec(header.trim());
+    if (match) return match[1].trim();
+  }
+  const cookie = req.cookies?.[SESSION_COOKIE] as string | undefined;
+  return cookie || undefined;
+}
+
+function userFromToken(db: Db, token: string | undefined): { user: SessionUser; sessionId: string } | null {
   if (!token) return null;
   const row = db.get(
     `SELECT s.id AS session_id, s.expires_at, p.id, p.email, p.full_name, p.role, p.email_verified
@@ -79,11 +99,12 @@ function userFromCookie(db: Db, token: string | undefined): { user: SessionUser;
 
 export function attachUser(db: Db) {
   return (req: Request, _res: Response, next: NextFunction) => {
-    const token = req.cookies?.[SESSION_COOKIE] as string | undefined;
-    const found = userFromCookie(db, token);
+    const token = sessionTokenFrom(req);
+    const found = userFromToken(db, token);
     if (found) {
       req.user = found.user;
       req.sessionId = found.sessionId;
+      req.sessionToken = token;
     }
     next();
   };

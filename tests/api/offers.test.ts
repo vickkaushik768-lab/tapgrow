@@ -197,13 +197,14 @@ describe('the code a customer shows', () => {
     const second = await capture(slug, { phone: '9876500051' });
     expect(second.status).toBe(first.status);
     expect(JSON.stringify(second.body)).toBe(JSON.stringify(first.body));
-    expect(Object.keys(second.body.offer).sort()).toEqual(['code', 'percent']);
+    // The ticket carries its own expiry and state now, and a repeat capture hands back the same one.
+    expect(Object.keys(second.body.offer).sort()).toEqual(['code', 'expiresAt', 'issuedAt', 'percent', 'redeemedAt', 'state']);
 
     // A number that has never been seen gets the same shape and the same message. Only the customer
     // id differs, and that is a fresh identifier rather than a fact about the number.
     const stranger = await capture(slug, { phone: '9876500052' });
     expect(Object.keys(stranger.body).sort()).toEqual(Object.keys(first.body).sort());
-    expect(Object.keys(stranger.body.offer).sort()).toEqual(['code', 'percent']);
+    expect(Object.keys(stranger.body.offer).sort()).toEqual(['code', 'expiresAt', 'issuedAt', 'percent', 'redeemedAt', 'state']);
     expect(stranger.body.message).toBe(first.body.message);
     expect(customerRow(id, '+919876500051').offer_code).toBe(first.body.offer.code);
   });

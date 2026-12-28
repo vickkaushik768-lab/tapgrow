@@ -137,13 +137,19 @@ describe('customer capture', () => {
   it('keeps one record per business and number, and only ever adds consent', async () => {
     const { id, slug } = await publishedBusiness();
     await capture(slug, { consent: { whatsapp: true } });
-    const again = await capture(slug, { consent: {} });
+    const again = await capture(slug, { consent: { whatsapp: true } });
     expect(again.status).toBe(201);
 
     const rows = h.db.all('SELECT * FROM customers WHERE business_id = ?', [id]) as any[];
     expect(rows).toHaveLength(1);
     expect(Number(rows[0].marketing_eligible)).toBe(1);
-    // Every capture writes evidence for both channels: two visits, four rows.
+    // The second visit repeated the same two answers, so it adds nothing: evidence is written when
+    // it says something new, not every time a number is typed again. One visit, two channels.
+    expect(consentRows(rows[0].id)).toHaveLength(2);
+
+    // A submission that changes an answer is new evidence for each channel it changes: the third
+    // visit ticks SMS and leaves WhatsApp empty, so both channels get a row and the total is four.
+    await capture(slug, { consent: { sms: true } });
     expect(consentRows(rows[0].id)).toHaveLength(4);
   });
 

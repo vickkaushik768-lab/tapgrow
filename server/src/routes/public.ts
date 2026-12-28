@@ -10,7 +10,7 @@ import { publicWriteRateLimit } from '../lib/ratelimit';
 import { CATEGORY_LABELS, type Category } from '../lib/validate';
 import { mapsLink } from '../services/business';
 import { env } from '../env';
-import { qrPng, qrUrl } from '../services/qr';
+import { qrDataUrl, qrPng, qrUrl } from '../services/qr';
 import { consentPolicy } from '../services/consent';
 import { allowCapture, allowWithdrawal, captureCustomer, withdrawCustomer } from '../services/customers';
 import { notify } from '../services/notifications';
@@ -19,7 +19,7 @@ import { storageStatus } from '../services/storage';
 import { visitorHash } from '../lib/privacy';
 import { recordReferralVisit } from '../services/referral';
 import { listMenuImages } from '../services/menu';
-import { offerCard, readOffer } from '../services/offers';
+import { findTicket, normalizeCode, offerCard, readExpiryDays, readOffer } from '../services/offers';
 
 function landingPayload(db: Db, businessId: string, isDemo: boolean) {
   const business = db.get('SELECT * FROM businesses WHERE id = ?', [businessId])!;
@@ -253,6 +253,7 @@ export function publicRouter(db: Db): Router {
       consent: { whatsapp: input.consent?.whatsapp === true, sms: input.consent?.sms === true },
       // The offer live right now, copied into the evidence rows by captureCustomer.
       offer: readOffer(business),
+      expiryDays: readExpiryDays(business),
       ipHash: caller,
       userAgent: String(req.headers['user-agent'] || ''),
     });
@@ -270,6 +271,48 @@ export function publicRouter(db: Db): Router {
       offer: result.offer ?? null,
       message: 'Saved. Your details are with this business.',
     });
+  }));
+
+  /**
+   * The ticket behind a code.
+   *
+   * A customer who leaves a number and comes back later has their code on their own device, not in a
+   * session, so the page asks for the ticket by code. It answers with the ticket's state and nothing
+   * about the person holding it - no name, no number - because a code can be seen by anyone standing
+   * near the screen.
+   */
+  router.get('/ticket', publicWriteRateLimit, asyncHandler((req, res) => {
+    const slug = String(req.query.slug || '').trim().slice(0, 80);
+    const code = normalizeCode(req.query.code);
+    const page = db.get('SELECT business_id FROM landing_pages WHERE slug = ?', [slug]);
+    if (!page) throw notFound('That page does not exist.');
+    const business = db.get(
+      'SELECT id, status, is_demo, name FROM businesses WHERE id = ?',
+      [page.business_id],
+    );
+    if (!business || business.status === 'suspended') throw notFound('That page is not available.');
+    if (Number(business.is_demo) === 1) throw notFound('That page is a sample.');
+    const found = findTicket(db, code).find((candidate) => candidate.business.id === business.id);
+    if (!found) throw notFound('That code was not found on this page.');
+    res.json({ ticket: found.ticket, business: { name: business.name } });
+  }));
+
+  /**
+   * The ticket's own QR. It encodes the screen the shop opens to redeem, so a scan lands on the
+   * redemption rather than on a code the shop has to type back in.
+   */
+  router.get('/ticket/qr', publicWriteRateLimit, asyncHandler(async (req, res) => {
+    const slug = String(req.query.slug || '').trim().slice(0, 80);
+    const code = normalizeCode(req.query.code);
+    const page = db.get('SELECT business_id FROM landing_pages WHERE slug = ?', [slug]);
+    if (!page) throw notFound('That page does not exist.');
+    const business = db.get('SELECT id, status, is_demo FROM businesses WHERE id = ?', [page.business_id]);
+    if (!business || business.status === 'suspended') throw notFound('That page is not available.');
+    if (Number(business.is_demo) === 1) throw notFound('That page is a sample.');
+    const found = findTicket(db, code).find((candidate) => candidate.business.id === business.id);
+    if (!found) throw notFound('That code was not found on this page.');
+    const url = `${env.appUrl}/app/redeem?c=${found.ticket.code}`;
+    res.json({ url, dataUrl: await qrDataUrl(url, 320) });
   }));
 
   /**

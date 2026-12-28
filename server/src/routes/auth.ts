@@ -64,7 +64,7 @@ export function authRouter(db: Db): Router {
       audit(db, { actorId: id, actorEmail: input.email, action: 'auth.registered', entityType: 'profile', entityId: id });
       // A new account is durable at once, not up to DB_SYNC_SECONDS later.
       pushSnapshotNow();
-      res.status(201).json({ user: publicUser(db.get('SELECT * FROM profiles WHERE id = ?', [id])!) });
+      res.status(201).json({ user: publicUser(db.get('SELECT * FROM profiles WHERE id = ?', [id])!), token: session.token });
     }),
   );
 
@@ -89,9 +89,24 @@ export function authRouter(db: Db): Router {
       // The session row is part of the snapshot at once, so a restart cannot log the user out
       // for up to a full sync interval.
       pushSnapshotNow();
-      res.json({ user: publicUser(row) });
+      // The token is also handed back in the body so the client can keep it somewhere a WebView
+      // writes to disk (localStorage) and send it as a bearer token when the cookie is gone. It is
+      // the same session row and the same expiry as the cookie.
+      res.json({ user: publicUser(row), token: session.token });
     }),
   );
+
+  /**
+   * Re-establishes the cookie from a bearer token.
+   *
+   * A cold start can lose the WebView's cookie jar. The client still holds the token, and this puts
+   * the cookie back so everything that navigates rather than fetches - a QR PNG, an invoice PDF -
+   * keeps working without an Authorization header.
+   */
+  router.post('/session', requireAuth, (req, res) => {
+    if (req.sessionToken) res.cookie(SESSION_COOKIE, req.sessionToken, cookieOptions());
+    res.json({ ok: true });
+  });
 
   router.post('/logout', (req, res) => {
     if (req.sessionId) destroySession(db, req.sessionId);

@@ -6,7 +6,7 @@ import { Button, Spinner, useToast } from '../../components/ui';
 import { CaptureCard } from '../../components/CaptureCard';
 import { useAccent } from '../../lib/accent';
 import { worldFor, wordsFor } from '../../lib/worlds';
-import { statusAt, type DayHours } from '../../lib/hours';
+import { groupHours, statusAt, type DayHours } from '../../lib/hours';
 import './publicPage.css';
 
 interface Landing {
@@ -69,6 +69,21 @@ const QUICK_LABEL: Record<string, string> = {
  * The clock and the countdown, in their own component so the page around them does not re-render
  * once a second. The first render already knows the time, so nothing appears late or corrects itself.
  */
+/**
+ * A caption that stops mid-sentence reads as broken rather than brief. Keep whole sentences up to
+ * the budget, and always keep at least the first one.
+ */
+function captionFor(text: string, budget: number): string {
+  const sentences = text.match(/[^.!?]+[.!?]+["')\]]?\s*/g);
+  if (!sentences) return text.trim();
+  let out = '';
+  for (const sentence of sentences) {
+    if (out && out.length + sentence.length > budget) break;
+    out += sentence;
+  }
+  return (out || sentences[0]).trim();
+}
+
 function StatusBoard({ hours }: { hours: DayHours[] | null | undefined }) {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -163,6 +178,7 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {
     return () => window.clearInterval(id);
   }, []);
 
+
   // Read here as well as below, because the viewer's effects need the count before the early return.
   const menuCount = data?.menuImages?.length ?? 0;
   // The accent comes from the business's own photograph, and from the world until then.
@@ -174,6 +190,11 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {
     ? chosen
     : worldFor(data?.business.category);
   const words = wordsFor(world);
+  // A restaurant's hours are part of the decision, so they start open rather than behind a chevron.
+  // Nothing else changes them: once the reader closes them, they stay closed.
+  useEffect(() => {
+    if (data && world === 'restaurant') setShowHours(true);
+  }, [data, world]);
 
   // While a menu photo fills the screen, the page behind it must not scroll, the keyboard must not
   // walk out of the viewer, and closing it must put the reader back on the thumbnail they opened.
@@ -231,13 +252,29 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {
     // The count is read inside the handler, so a changed set re-binds the keys.
   }, [viewerOpen, menuCount]);
 
-  async function open(destination: { id: string; kind: string; url: string }) {
+  /**
+   * Counting a tap must never stand between the customer and the link.
+   *
+   * The old version awaited the counter and then opened the URL with window.open, which is a popup
+   * requested after an async call: mobile browsers block those, and a WebView without a new-window
+   * handler drops them without a word. The anchor navigates itself now and the count goes out
+   * beside it, unawaited.
+   */
+  function countClick(destination: { id: string; kind: string; url: string }) {
+    const body = JSON.stringify({
+      slug: data?.business.slug, destinationId: destination.id, kind: destination.kind, scanId,
+    });
     try {
-      await api.post('/api/public/events', { slug: data?.business.slug, destinationId: destination.id, kind: destination.kind, scanId });
+      if (navigator.sendBeacon) {
+        navigator.sendBeacon('/api/public/events', new Blob([body], { type: 'application/json' }));
+        return;
+      }
+      void fetch('/api/public/events', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true,
+      }).catch(() => {});
     } catch {
       /* a failed count must never block the customer */
     }
-    openExternally(destination.url);
   }
 
   async function share() {
@@ -292,11 +329,13 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {
   }
 
   const initials = data.business.name.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase();
-  const quick = data.destinations.filter((d) => QUICK_KINDS.includes(d.kind));
+  // A gym's two actions are the two that turn into a member; the review lives in ELSEWHERE.
+  const quickKinds = world === 'gym' ? ['whatsapp', 'phone'] : QUICK_KINDS;
+  const quick = data.destinations.filter((d) => quickKinds.includes(d.kind));
   const menuImages = data.menuImages || [];
   // A photographed menu replaces the menu link; the link stays for businesses without photos.
   const rest = data.destinations.filter(
-    (d) => !QUICK_KINDS.includes(d.kind) && !(d.kind === 'menu' && menuImages.length > 0),
+    (d) => !quickKinds.includes(d.kind) && !(d.kind === 'menu' && menuImages.length > 0),
   );
   const address = (data.business.address || '').trim();
   const street = address ? address.split(',')[0].trim() : '';
@@ -332,7 +371,7 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {
 
   return (
     <div
-      className={`pp pp--${world}`}
+      className={`pp pp--${world}${data.coverImageUrl ? '' : ' pp--nophoto'}`}
       style={{
         '--pp-accent': accent.accent,
         '--pp-accent-soft': accent.soft,
@@ -364,7 +403,9 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {
               <span>{data.business.categoryLabel}</span>
               <i aria-hidden="true" />
             </div>
-            {locality ? <p className="pp-city">{locality}</p> : null}
+            {/* With no photograph the address block a screen below already carries the locality,
+                city, state and pin; printing them on the plate as well is the same line twice. */}
+            {locality && data.coverImageUrl ? <p className="pp-city">{locality}</p> : null}
           </div>
         </header>
 
@@ -377,7 +418,11 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {
           {data.page?.headline && data.page.headline.trim().toLowerCase() !== data.business.name.trim().toLowerCase() ? (
             <h2 className="pp-headline">{data.page.headline}</h2>
           ) : null}
-          {data.business.description ? <p className="pp-blurb">{data.business.description}</p> : null}
+          {data.business.description ? (
+            <p className="pp-blurb">
+              {world === 'restaurant' ? captionFor(data.business.description, 140) : data.business.description}
+            </p>
+          ) : null}
         </section>
 
         {address || quick.length > 0 ? (
@@ -385,17 +430,12 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {
             <div className="pp-label">
               <span className="pp-label__text"><i aria-hidden="true" />Address</span>
               {data.mapsUrl ? (
-                <a
-                  className="pp-label__link"
-                  href={data.mapsUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  onClick={(event) => {
-                    if (!isNativeShell()) return;
-                    event.preventDefault();
-                    openExternally(data.mapsUrl as string);
-                  }}
-                >
+                /* A plain link, same tab, no target and no window.open. Inside the Android shell a
+                   new-window request is a popup the WebView can drop on the floor, and a handler that
+                   cancels the tap and navigates by script can be cancelled just as silently. A real
+                   navigation to another origin is the one shape Capacitor's WebViewClient always
+                   hands to Android, which opens Maps or the browser. */
+                <a className="pp-label__link" href={data.mapsUrl}>
                   Open in Google Maps
                   <svg viewBox="0 0 24 24" aria-hidden="true" style={{ width: 14, height: 14, stroke: 'currentColor', fill: 'none', strokeWidth: 1.8 }}>
                     {GLYPH.arrow}
@@ -417,10 +457,10 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {
             {quick.length > 0 ? (
               <nav className="pp-quick" aria-label="Quick actions">
                 {quick.map((d) => (
-                  <button key={d.id} type="button" onClick={() => open(d)}>
+                  <a key={d.id} href={d.url} onClick={() => countClick(d)}>
                     <Glyph name={d.kind} />
                     {world === 'gym' && d.kind === 'phone' ? 'Call' : QUICK_LABEL[d.kind] ?? d.label}
-                  </button>
+                  </a>
                 ))}
               </nav>
             ) : null}
@@ -483,11 +523,11 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {
               <span className="pp-label__text"><i aria-hidden="true" />Elsewhere</span>
             </div>
             {rest.map((d) => (
-              <button key={d.id} type="button" onClick={() => open(d)} className="pp-row">
+              <a key={d.id} href={d.url} onClick={() => countClick(d)} className="pp-row">
                 <span className="pp-row__icon"><Glyph name={d.kind} /></span>
                 <span>{d.label}</span>
                 <span className="pp-chev" aria-hidden="true">›</span>
-              </button>
+              </a>
             ))}
           </section>
         ) : null}
@@ -512,16 +552,12 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {
             </button>
             {showHours ? (
               <div className="pp-hours-list">
-                {DISPLAY_ORDER.map((dayIndex) => {
-                  const day = data.openingHours!.find((h) => h.day === dayIndex);
-                  const today = new Date().getDay() === dayIndex;
-                  return (
-                    <div key={dayIndex} className={`pp-hours${today ? ' pp-hours--today' : ''}`}>
-                      <span>{DAYS[dayIndex]}</span>
-                      <span>{!day || day.closed ? 'Closed' : `${day.open} – ${day.close}`}</span>
-                    </div>
-                  );
-                })}
+                {groupHours(data.openingHours, DISPLAY_ORDER, DAYS, new Date().getDay()).map((group) => (
+                  <div key={group.label} className={`pp-hours${group.today ? ' pp-hours--today' : ''}`}>
+                    <span>{group.label}</span>
+                    <span>{group.text}</span>
+                  </div>
+                ))}
               </div>
             ) : null}
           </section>

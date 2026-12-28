@@ -1,6 +1,7 @@
 import React, { Suspense, lazy } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { AdminLayout, DashboardLayout, PublicLayout, RequireAuth } from './components/Layout';
+import { useAuth } from './lib/auth';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import BusinessPage from './pages/public/BusinessPage';
 import QrNotFound from './pages/public/QrNotFound';
@@ -55,6 +56,22 @@ const AdminFeedback = lazy(() => import('./pages/admin/AdminFeedback'));
 const AdminAudit = lazy(() => import('./pages/admin/AdminAudit'));
 const AdminSettings = lazy(() => import('./pages/admin/AdminSettings'));
 
+/**
+ * The root, for someone who already has an account.
+ *
+ * The Android shell opens the site root, so a business owner who is signed in was being shown the
+ * page that sells TapGrow to people who are not. The marketing page stays the root for everyone
+ * else; a signed-in visitor goes straight to the dashboard. Nothing is rendered until the session
+ * check has answered, because flashing the sales page at a customer and then replacing it is the
+ * same bug with a shorter duration.
+ */
+function RootRoute() {
+  const { user, loading } = useAuth();
+  if (loading) return <RouteFallback />;
+  if (user) return <Navigate to={user.role === 'admin' ? '/admin' : '/app'} replace />;
+  return <Home />;
+}
+
 /** Held still while a page arrives, so a cold route does not flash white and shift the layout. */
 function RouteFallback() {
   return (
@@ -70,7 +87,7 @@ export default function App() {
       <Suspense fallback={<RouteFallback />}>
       <Routes>
         <Route element={<PublicLayout />}>
-          <Route path="/" element={<Home />} />
+          <Route path="/" element={<RootRoute />} />
           <Route path="/how-it-works" element={<HowItWorks />} />
           <Route path="/features" element={<Features />} />
           <Route path="/pricing" element={<Pricing />} />

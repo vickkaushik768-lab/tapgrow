@@ -162,3 +162,45 @@ export function statusAt(
     nextAt: '', nextWhen: '', progress: 0, todayOpen, todayClose,
   };
 }
+
+export interface HoursGroup {
+  /** "Monday", or "Monday to Sunday" when the days are consecutive and identical. */
+  label: string;
+  /** "12:00 – 23:30", or "Closed". */
+  text: string;
+  /** Whether today falls inside this group. */
+  today: boolean;
+}
+
+/**
+ * A week where nothing changes is one line, not seven. Consecutive days that open and close at the
+ * same time collapse into a single row, so a normal shop reads "Monday to Sunday 12:00 – 23:30" and
+ * only a genuine exception (a closed Sunday, a shorter Saturday) gets a row of its own.
+ */
+export function groupHours(
+  hours: DayHours[] | null | undefined,
+  order: number[],
+  dayNames: string[],
+  today: number,
+): HoursGroup[] {
+  if (!hours || hours.length === 0) return [];
+  const byDay = new Map<number, DayHours>();
+  for (const h of hours ?? []) byDay.set(h.day, h);
+  const rows: { days: number[]; text: string }[] = [];
+  for (const day of order) {
+    const h = byDay.get(day);
+    const text = !h || h.closed ? 'Closed' : `${h.open} – ${h.close}`;
+    const last = rows[rows.length - 1];
+    if (last && last.text === text) last.days.push(day);
+    else rows.push({ days: [day], text });
+  }
+  return rows.map((row) => {
+    const first = row.days[0];
+    const final = row.days[row.days.length - 1];
+    return {
+      label: row.days.length === 1 ? dayNames[first] : `${dayNames[first]} to ${dayNames[final]}`,
+      text: row.text,
+      today: row.days.includes(today),
+    };
+  });
+}

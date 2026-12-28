@@ -291,9 +291,15 @@
 .pp-label__text i { width: 6px; height: 6px; background: var(--pp-accent); display: inline-block; flex: none; }
 .pp--salon .pp-label__text i { width: 14px; height: 1px; background: var(--pp-line); }
 .pp--gym .pp-label__text i { display: none; }
-.pp--gym .pp-label { counter-increment: ppsec; border-bottom: 1px solid var(--pp-line); padding-bottom: 8px; }
-.pp--gym .pp-label__text::before { content: counter(ppsec, decimal-leading-zero) " / "; color: var(--pp-accent); font-weight: 600; }
-.pp--gym .pp-shell { counter-reset: ppsec; }
+.pp--gym .pp-label { border-bottom: 1px solid var(--pp-line); padding-bottom: 8px; }
+/* The numbers follow the order the reader meets the sections, which is not the document order once
+   the gym's blocks are reordered, so they are written per section rather than counted. */
+.pp--gym .pp-label__text::before { color: var(--pp-accent); font-weight: 600; }
+.pp--gym .pp-section--place .pp-label__text::before { content: "01 / "; }
+.pp--gym .pp-section--find .pp-label__text::before { content: "02 / "; }
+.pp--gym .pp-section--menu .pp-label__text::before { content: "03 / "; }
+.pp--gym .pp-section--hours .pp-label__text::before { content: "04 / "; }
+.pp--gym .pp-section--social .pp-label__text::before { content: "05 / "; }
 .pp-label__link { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 500; color: var(--pp-accent); text-decoration: none; }
 .pp--salon .pp-label__link { font-weight: 400; }
 
@@ -320,17 +326,20 @@
 
 /* the three quick actions */
 .pp-quick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
-.pp-quick button {
+.pp-quick a {
+  text-decoration: none; color: inherit;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
   min-height: 68px; padding: 10px 6px; cursor: pointer;
   font: inherit; font-size: 12px; line-height: 1.25; font-weight: 500;
   color: var(--pp-ink); background: color-mix(in srgb, var(--pp-ink) 4%, transparent);
   border: 1px solid var(--pp-line); border-radius: var(--pp-bar-radius);
 }
-.pp-quick button svg { width: 18px; height: 18px; stroke: var(--pp-accent); fill: none; stroke-width: 1.7; }
-.pp-quick button:active { transform: scale(0.985); }
-.pp--salon .pp-quick button { background: #fff; border-color: var(--pp-line); }
-.pp--gym .pp-quick button { border-radius: 0; border-width: 2px; text-transform: uppercase; letter-spacing: 0.08em; font-size: 11px; font-weight: 600; }
+.pp-quick a svg { width: 18px; height: 18px; stroke: var(--pp-accent); fill: none; stroke-width: 1.7; }
+.pp-quick a:active { transform: scale(0.985); }
+.pp--salon .pp-quick a {
+  text-decoration: none; color: inherit; background: #fff; border-color: var(--pp-line); }
+.pp--gym .pp-quick a {
+  text-decoration: none; color: inherit; border-radius: 0; border-width: 2px; text-transform: uppercase; letter-spacing: 0.08em; font-size: 11px; font-weight: 600; }
 
 /* stats: only facts the page actually has */
 .pp-stats { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 12px; border: var(--pp-card-border); border-radius: var(--pp-radius); overflow: hidden; }
@@ -399,6 +408,7 @@
 /* ---------------------------------------------------------------- rows and quiet actions */
 .pp-row {
   display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px 16px; margin-top: 10px;
+  text-decoration: none;
   font: inherit; font-size: 14px; font-weight: 500; color: var(--pp-ink); text-align: left; cursor: pointer;
   background: color-mix(in srgb, var(--pp-surface) 80%, transparent);
   border: var(--pp-card-border); border-radius: var(--pp-radius);
@@ -658,7 +668,10 @@
   .pp-capture { grid-area: capture; margin: 28px 0 0; }
   .pp-foot { grid-area: foot; }
   .pp-thumbs { grid-template-columns: 1fr 1fr; }
+  /* one sheet is not half a pair: it spans the column instead of leaving an empty cell beside it */
+  .pp-thumbs--single { grid-template-columns: 1fr; }
   .pp--salon .pp-thumbs { grid-template-columns: 1fr 1fr; }
+  .pp--salon .pp-thumbs--single { grid-template-columns: 1fr; }
   .pp-name { font-size: 52px; }
   .pp--salon .pp-name { font-size: 42px; }
   .pp-headline { font-size: 34px; }
@@ -752,7 +765,8 @@
 .pp--restaurant .pp-headline { font-size: 34px; font-weight: 500; letter-spacing: 0; }
 .pp--restaurant .pp-blurb { font-size: 16px; line-height: 1.7; color: var(--pp-ink2); max-width: 34ch; margin-left: auto; margin-right: auto; }
 .pp--restaurant .pp-addr { justify-content: center; text-align: left; }
-.pp--restaurant .pp-quick button { background: transparent; border-color: rgba(243, 231, 220, 0.2); border-radius: 4px; }
+.pp--restaurant .pp-quick a {
+  text-decoration: none; color: inherit; background: transparent; border-color: rgba(243, 231, 220, 0.2); border-radius: 4px; }
 .pp--restaurant .pp-stats { border: 0; border-top: 1px solid var(--pp-line); border-bottom: 1px solid var(--pp-line); border-radius: 0; }
 .pp--restaurant .pp-stat { background: transparent; padding: 18px 10px; }
 .pp--restaurant .pp-stat b { font-family: var(--pp-display); font-weight: 500; font-size: 26px; }
@@ -810,7 +824,8 @@
 .pp--common .pp-label__text i { width: 8px; height: 8px; border-radius: 2px; }
 .pp--common .pp-headline { font-size: 30px; letter-spacing: -0.02em; }
 .pp--common .pp-blurb { font-size: 15.5px; line-height: 1.6; }
-.pp--common .pp-quick button { background: #1d222a; border-color: #2b333d; border-radius: 10px; }
+.pp--common .pp-quick a {
+  text-decoration: none; color: inherit; background: #1d222a; border-color: #2b333d; border-radius: 10px; }
 .pp--common .pp-stats { border: 0; gap: 10px; }
 .pp--common .pp-stat { background: #1d222a; border: 1px solid #2b333d; border-radius: 12px; }
 .pp--common .pp-stat + .pp-stat { border-left: 1px solid #2b333d; }
@@ -819,3 +834,78 @@
 .pp--common .pp-capture { background: #1d222a; border-color: #2b333d; }
 .pp--common .pp-row, .pp--common .pp-hours-toggle { background: #1d222a; border-color: #2b333d; }
 .pp--common .pp-foot b { letter-spacing: 0.26em; font-weight: 600; }
+
+/* ================================================================= the order of the blocks */
+/* The order follows the decision the visitor came to make, not the business's biography. A cafe and
+   a salon are "come and see the place", so they stay description first. A restaurant is "what will I
+   eat", so the menu is the third thing on the page. A gym is "what does it cost to join", so the
+   offer leads. The shell is a flex column at every width so the order is one declaration per world
+   rather than three copies of the markup. */
+.pp-shell { display: flex; flex-direction: column; }
+.pp-hero { order: 1; }
+.pp-status { order: 2; }
+.pp-section--place { order: 3; }
+.pp-section--find { order: 4; }
+.pp-section--stats { order: 5; }
+.pp-section--menu { order: 6; }
+.pp-capture-wrap { order: 7; }
+.pp-section--social { order: 8; }
+.pp-section--hours { order: 9; }
+.pp-section--pair { order: 10; }
+.pp-section--feedback { order: 11; }
+.pp-foot { order: 12; }
+
+/* restaurant: hero, status, menu, actions, hours (open), place, stats, coupon, elsewhere */
+.pp--restaurant .pp-section--menu { order: 3; }
+.pp--restaurant .pp-section--find { order: 4; }
+.pp--restaurant .pp-section--hours { order: 5; }
+.pp--restaurant .pp-section--place { order: 6; }
+.pp--restaurant .pp-section--stats { order: 7; }
+.pp--restaurant .pp-capture-wrap { order: 8; }
+.pp--restaurant .pp-section--social { order: 9; }
+.pp--restaurant .pp-section--pair { order: 10; }
+.pp--restaurant .pp-section--feedback { order: 11; }
+/* the place is a caption here, not an essay: three lines, and the sentence it stops on is finished */
+.pp--restaurant .pp-blurb {
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+  max-width: 46ch;
+}
+
+/* gym: hero, status, offer, membership strip, place, address, hours, actions, footer */
+.pp--gym .pp-capture-wrap { order: 3; }
+.pp--gym .pp-section--stats { order: 4; }
+.pp--gym .pp-section--place { order: 5; }
+.pp--gym .pp-section--find { order: 6; }
+.pp--gym .pp-section--hours { order: 7; }
+.pp--gym .pp-section--social { order: 8; }
+.pp--gym .pp-section--pair { order: 9; }
+.pp--gym .pp-section--feedback { order: 10; }
+
+/* A business with no photograph should not open on a large empty rectangle: the plate is shorter
+   than the photograph it replaces, at both widths. A real photograph keeps its full height. */
+.pp .pp-hero--plate { height: 34svh; min-height: 240px; max-height: 300px; }
+@media (min-width: 900px) {
+  .pp .pp-hero--plate { min-height: 340px; max-height: 380px; }
+  /* a menu-led and an offer-led page read better in one column than in the cafe's two */
+  .pp--restaurant .pp-shell, .pp--gym .pp-shell {
+    display: flex; flex-direction: column; max-width: 760px; margin: 0 auto;
+  }
+  .pp--restaurant .pp-hero, .pp--gym .pp-hero { height: 420px; min-height: 420px; }
+  /* in one column every block spans it, so the status bar does too instead of sitting narrow on the left */
+  .pp--restaurant .pp-status, .pp--gym .pp-status { max-width: none; width: 100%; align-self: stretch; }
+  .pp--restaurant .pp-section, .pp--gym .pp-section { padding: 0; }
+  .pp--restaurant .pp-capture-wrap, .pp--gym .pp-capture-wrap { margin-top: 26px; }
+}
+
+/* A page with no photograph is not the photograph layout with a coloured box in it: on a laptop the
+   two-column hero leaves the whole left column empty under the plate, so the no-photo page is one
+   column with a band at the top instead. */
+@media (min-width: 900px) {
+  .pp--nophoto .pp-shell {
+    display: flex; flex-direction: column; max-width: 900px; margin: 0 auto; padding: 0 24px 24px;
+  }
+  .pp--nophoto .pp-hero { height: 340px; min-height: 340px; max-height: 340px; }
+  .pp--nophoto .pp-status { max-width: none; width: 100%; align-self: stretch; }
+  .pp--nophoto .pp-section, .pp--nophoto .pp-capture-wrap { padding: 0; }
+  .pp--nophoto .pp-section { margin-top: 26px; }
+}
