@@ -95,6 +95,21 @@ export default function AdminCustomers() {
     };
   }
 
+  /**
+   * A stop the operator read on their own phone. It sets the customer's own flag, so the campaign
+   * counts follow it immediately, and it does not pretend the customer filled in a form.
+   */
+  async function stop(customer: Customer) {
+    const note = window.prompt('They asked to stop. Anything to record with it? (optional)') ?? '';
+    try {
+      await api.post(`/api/admin/customers/${customer.id}/stop`, { note: note.trim() });
+      toast.push('Recorded as asked to stop. They are out of every campaign count.', 'success');
+      void reload();
+    } catch (err) {
+      toast.push(err instanceof ApiError ? err.message : 'Could not record that.', 'error');
+    }
+  }
+
   async function restore(customer: Customer) {
     const note = window.prompt(`Why is ${customer.phone} being added back? The customer must have asked.`, 'Customer asked to be added again');
     if (!note || note.trim().length < 3) return;
@@ -187,7 +202,11 @@ export default function AdminCustomers() {
                   <button type="button" onClick={() => restore(c)} className="mt-2 text-[0.7rem] font-medium underline underline-offset-4">
                     Add back after the customer asks
                   </button>
-                ) : null}
+                ) : (
+                  <button type="button" onClick={() => stop(c)} className="mt-2 text-[0.7rem] font-medium underline underline-offset-4">
+                    They asked to stop
+                  </button>
+                )}
               </div>
             ))}
           </div>
@@ -227,7 +246,11 @@ export default function AdminCustomers() {
                         <button type="button" onClick={() => restore(c)} className="text-[0.68rem] font-medium underline underline-offset-4">
                           Add back
                         </button>
-                      ) : null}
+                      ) : (
+                        <button type="button" onClick={() => stop(c)} className="text-[0.68rem] font-medium underline underline-offset-4">
+                          They asked to stop
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}

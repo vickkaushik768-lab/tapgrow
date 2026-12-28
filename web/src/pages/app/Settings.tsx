@@ -52,20 +52,10 @@ export default function SettingsPage() {
       <div>
         <p className="eyebrow">Settings</p>
         <h1 className="mt-1 font-display text-3xl">Account</h1>
-        <p className="mt-2 text-sm text-muted">{user.email} {user.emailVerified ? '· verified' : '· email not verified'}</p>
+        <p className="mt-2 text-sm text-muted">{user.email}</p>
       </div>
 
       {error ? <Alert tone="danger">{error}</Alert> : null}
-      {!user.emailVerified ? (
-        <Alert
-          tone="warn"
-          title="Confirm your email"
-          action={<Button size="sm" variant="secondary" onClick={async () => { await api.post('/api/auth/resend-verification'); toast.push('Confirmation email sent.', 'success'); }}>Resend link</Button>}
-        >
-          Confirming your address lets us send receipts and password resets reliably.
-        </Alert>
-      ) : null}
-
       <div className="grid gap-6 lg:grid-cols-2">
         <Card className="p-6">
           <h3 className="font-display text-xl">Your details</h3>

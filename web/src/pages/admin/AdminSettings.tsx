@@ -99,7 +99,7 @@ export default function AdminSettings() {
           </Card>
 
           <Alert tone="warn" title="Credentials are the owner's to supply">
-            UPI_VPA, RESEND_API_KEY and the Supabase keys are entered by the platform owner. This panel can set the receiving UPI ID because it is a business setting, not a secret. Never paste a password, API secret or bank credential into this field.
+            UPI_VPA and the Supabase keys are entered by the platform owner. TapGrow sends no email, so there is no mail provider key to set. This panel can set the receiving UPI ID because it is a business setting, not a secret. Never paste a password, API secret or bank credential into this field.
           </Alert>
         </div>
       )}

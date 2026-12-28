@@ -10,8 +10,8 @@ import { env, integrationStatus } from '../env';
 import { refreshEntitlement, verifyPayment, rejectPayment, markPaidByAdmin, getPlan } from '../services/subscription';
 import { notify } from '../services/notifications';
 import { resolveUpiVpa } from '../services/payments/upi';
-import { customerStats, customersCsv, listCustomers, listWithdrawals, restoreCustomer } from '../services/customers';
-import { CAMPAIGN_KINDS, audienceFor, campaignPreview, createCampaign, listCampaigns, messageCostPaise, queueCampaign, queueForCampaign, renderMessage, recipientsFor, walletFor, creditWallet, setWinbackDays, winbackDays } from '../services/campaigns';
+import { customerStats, customersCsv, listCustomers, listWithdrawals, restoreCustomer, stopCustomer } from '../services/customers';
+import { CAMPAIGN_KINDS, audienceFor, campaignPreview, createCampaign, listCampaigns, markQueueRowSent, messageCostPaise, queueCampaign, queueForCampaign, renderMessage, recipientsFor, setQueueReplyNote, stopFromQueueRow, walletFor, creditWallet, setWinbackDays, winbackDays } from '../services/campaigns';
 import { suggestCopy } from '../services/copy';
 import { mintPasswordReset } from '../services/passwordReset';
 
@@ -735,6 +735,53 @@ export function adminRouter(db: Db): Router {
 
   router.get('/campaigns/:campaignId/queue', asyncHandler((req, res) => {
     res.json({ rows: queueForCampaign(db, req.params.campaignId) });
+  }));
+
+  /**
+   * A customer asked to stop, read by the operator on their own phone.
+   *
+   * There is no WhatsApp connection, so a reply never reaches this app. This is how the person who
+   * read it records it, and it sets the same flag the counts read: after this the customer is not
+   * counted as reachable anywhere.
+   */
+  router.post('/campaigns/:campaignId/queue/:rowId/asked-to-stop', asyncHandler((req, res) => {
+    const note = String(z.object({ note: z.string().max(300).optional() }).parse(req.body ?? {}).note ?? '');
+    const result = stopFromQueueRow(db, req.params.campaignId, req.params.rowId, { id: req.user!.id, email: req.user!.email }, note);
+    res.json(result);
+  }));
+
+  /** A note that this person answered, kept on the row because the message itself is on a phone. */
+  router.post('/campaigns/:campaignId/queue/:rowId/reply', asyncHandler((req, res) => {
+    const note = z.object({ note: z.string().max(300) }).parse(req.body ?? {}).note;
+    res.json({ rows: setQueueReplyNote(db, req.params.campaignId, req.params.rowId, note) });
+  }));
+
+  /** The same stop, from the customer record, for when the operator is not on the campaign screen. */
+  router.post('/customers/:customerId/stop', asyncHandler((req, res) => {
+    const note = String(z.object({ note: z.string().max(300).optional() }).parse(req.body ?? {}).note ?? '');
+    const customer = stopCustomer(db, req.params.customerId, { id: req.user!.id, email: req.user!.email }, note);
+    if (!customer) throw notFound('Customer not found.');
+    res.json({ customer });
+  }));
+
+  /**
+   * The operator's own record that they sent one message by hand.
+   *
+   * Nothing is transmitted. This marks a row in a list so the queue stops being a to-do the
+   * operator has to remember, and the audit log keeps who marked it and when.
+   */
+  router.post('/campaigns/:campaignId/queue/:rowId/marked-sent', asyncHandler((req, res) => {
+    const sent = z.object({ sent: z.boolean() }).parse(req.body ?? {}).sent;
+    const rows = markQueueRowSent(db, req.params.campaignId, req.params.rowId, req.user!.email, sent);
+    audit(db, {
+      actorId: req.user!.id,
+      actorEmail: req.user!.email,
+      action: 'campaign.queue_marked_sent',
+      entityType: 'campaign',
+      entityId: req.params.campaignId,
+      metadata: { rowId: req.params.rowId, sent },
+    });
+    res.json({ rows });
   }));
 
   return router;

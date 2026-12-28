@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Badge, Button, Card, Field, Input, Select, Skeleton, Textarea, useToast } from '../../components/ui';
 import { useApiData } from '../../lib/auth';
-import { api, ApiError, formatDate } from '../../lib/api';
+import { api, ApiError, formatDate, formatDateTime } from '../../lib/api';
 import { AdminPanel } from './shared';
 
 /**
@@ -62,6 +62,10 @@ export default function AdminCampaigns() {
   const [topUp, setTopUp] = useState('50');
   const [queue, setQueue] = useState<{ queued: number; blocked: number; wouldSpendPaise: number; connected: boolean; rows: any[] } | null>(null);
   const [campaignId, setCampaignId] = useState<string | null>(null);
+  const [copiedRow, setCopiedRow] = useState<string | null>(null);
+  const [markBusy, setMarkBusy] = useState<string | null>(null);
+  const [audienceTick, setAudienceTick] = useState(0);
+  const [replyDraft, setReplyDraft] = useState<Record<string, string>>({});
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [bodyTouched, setBodyTouched] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -99,7 +103,7 @@ export default function AdminCampaigns() {
         if (myRequest === requestSeq.current) setAudience(null);
       }
     })();
-  }, [businessId, kind, lapsedDays]);
+  }, [businessId, kind, lapsedDays, audienceTick]);
 
   // The blank box is where a bad message comes from, so the field opens with a suggestion for the
   // selected kind and occasion and the others are one click away. Typing takes it over.
@@ -179,11 +183,84 @@ export default function AdminCampaigns() {
       setQueue(res);
       const w = await api.get<{ wallet: any }>(`/api/admin/whatsapp/wallet?businessId=${businessId}`);
       setWallet(w.wallet);
-      toast.push(`Queued: ${res.queued} ready, ${res.blocked} blocked. Nothing sent.`, 'success');
+      toast.push(`Queued ${res.rows.length}: ${res.blocked} for you to send by hand. Nothing sent.`, 'success');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Could not queue the campaign.');
     } finally {
       setSaving(false);
+    }
+  }
+
+  /**
+   * Copying is the delivery mechanism while TapGrow has no WhatsApp sending: the number first, then
+   * the exact text, so one paste into the chat is all it takes.
+   */
+  async function copy(text: string, key: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedRow(key);
+      window.setTimeout(() => setCopiedRow(null), 2000);
+    } catch {
+      setError('The browser would not let the page copy. Select the text and copy it by hand.');
+    }
+  }
+
+  function copyRow(row: any) {
+    return copy(`${row.phone}\n${row.rendered}`, row.id);
+  }
+
+  function copyAll() {
+    if (!queue) return;
+    return copy(queue.rows.map((r: any) => `${r.phone}\n${r.rendered}`).join('\n\n'), 'all');
+  }
+
+  async function toggleSent(row: any) {
+    if (!campaignId) return;
+    setMarkBusy(row.id);
+    try {
+      const res = await api.post<{ rows: any[] }>(`/api/admin/campaigns/${campaignId}/queue/${row.id}/marked-sent`, {
+        sent: !row.markedSentAt,
+      });
+      setQueue((q) => (q ? { ...q, rows: res.rows } : q));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not record that.');
+    } finally {
+      setMarkBusy(null);
+    }
+  }
+
+  /**
+   * A stop read off a reply on the operator's phone. It sets the customer's own flag, so every count
+   * on this screen follows it; the audience is reloaded immediately rather than on the next visit.
+   */
+  async function stopRow(row: any) {
+    if (!campaignId) return;
+    setMarkBusy(row.id);
+    try {
+      const res = await api.post<{ rows: any[] }>(`/api/admin/campaigns/${campaignId}/queue/${row.id}/asked-to-stop`, {
+        note: replyDraft[row.id] || '',
+      });
+      setQueue((q) => (q ? { ...q, rows: res.rows } : q));
+      setAudienceTick((n) => n + 1);
+      toast.push('Recorded as asked to stop. They are out of every count now.', 'success');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not record that.');
+    } finally {
+      setMarkBusy(null);
+    }
+  }
+
+  async function saveReply(row: any) {
+    if (!campaignId) return;
+    const note = (replyDraft[row.id] ?? '').trim();
+    setMarkBusy(row.id);
+    try {
+      const res = await api.post<{ rows: any[] }>(`/api/admin/campaigns/${campaignId}/queue/${row.id}/reply`, { note });
+      setQueue((q) => (q ? { ...q, rows: res.rows } : q));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not save that note.');
+    } finally {
+      setMarkBusy(null);
     }
   }
 
@@ -213,7 +290,7 @@ export default function AdminCampaigns() {
   return (
     <AdminPanel
       title="Campaigns"
-      subtitle="Dry run. Nothing here sends: a campaign can be written and previewed, and stops there until a business is connected."
+      subtitle="TapGrow does not send these. You write the campaign, queue it, then send each message from your own WhatsApp."
     >
       {businesses.loading ? (
         <Skeleton className="h-64" />
@@ -406,24 +483,87 @@ export default function AdminCampaigns() {
                 <div>
                   <p className="font-display text-xl leading-tight">Queue</p>
                   <p className="mt-1 text-sm text-muted">
-                    {queue.queued} ready to send, {queue.blocked} blocked{queue.connected ? '' : ', because this business is not connected'}.
-                    Nothing has left the building.
+                    {queue.rows.length} message{queue.rows.length === 1 ? '' : 's'} in this queue
+                    {queue.blocked
+                      ? `: ${queue.blocked} for you to send by hand, because TapGrow cannot send${queue.connected ? '' : ' (this business is not connected)'}.`
+                      : '.'}
                   </p>
                 </div>
-                <Badge tone="neutral">{queue.wouldSpendPaise ? `would use ₹${(queue.wouldSpendPaise / 100).toFixed(2)}` : 'nothing spent'}</Badge>
+                <Button variant="secondary" size="sm" onClick={() => void copyAll()}>
+                  {copiedRow === 'all' ? 'Copied the list' : `Copy all ${queue.rows.length}`}
+                </Button>
               </div>
+
+              {/* The honest line. A cafe owner told "it sends automatically" when it does not is the
+                  one thing that costs the sale, so the screen says who sends and why. */}
+              <div className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900">
+                <strong>You send these, not TapGrow.</strong> Sending needs a Meta Business account with
+                WhatsApp Business Platform access and money for per-message charges, and neither is set up
+                yet. Tap one Copy, open WhatsApp on your phone, tap the number and paste: the number comes
+                first, then the exact text. Replies come to the phone that sent them and are not recorded
+                here, so when someone answers, write it on the row, and if they ask you to stop, mark it:
+                that takes them out of every count on this screen.
+              </div>
+
               <ul className="mt-4 divide-y divide-hairline/70">
-                {queue.rows.slice(0, 25).map((r) => (
-                  <li key={r.id} className="flex flex-wrap items-start justify-between gap-2 py-2">
-                    <div className="min-w-0">
+                {queue.rows.map((r) => (
+                  <li key={r.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
+                    <div className="min-w-0 w-full flex-1">
                       <p className="font-mono text-xs">{r.phone}</p>
                       <p className="mt-1 text-sm text-ink/80">{r.rendered}</p>
                       {r.reason ? <p className="mt-1 text-xs text-muted">{r.reason}</p> : null}
+                      {r.markedSentAt ? (
+                        <p className="mt-1 text-xs text-emerald-700">
+                          You marked this sent {formatDateTime(r.markedSentAt)}. Your own note, not proof TapGrow sent it.
+                        </p>
+                      ) : null}
                     </div>
-                    <Badge tone={r.status === 'queued' ? 'active' : 'neutral'}>{r.status}</Badge>
+                    <div className="flex shrink-0 flex-col items-stretch gap-2 sm:items-end">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge tone={r.status === 'queued' ? 'active' : 'neutral'}>{r.status === 'queued' ? 'ready' : 'by hand'}</Badge>
+                        {r.stopped ? <Badge tone="neutral">asked to stop</Badge> : null}
+                        <Button variant="secondary" size="sm" onClick={() => void copyRow(r)}>
+                          {copiedRow === r.id ? 'Copied' : 'Copy'}
+                        </Button>
+                        <Button
+                          variant={r.markedSentAt ? 'ghost' : 'secondary'}
+                          size="sm"
+                          loading={markBusy === r.id}
+                          onClick={() => void toggleSent(r)}
+                        >
+                          {r.markedSentAt ? 'Undo sent' : 'Mark sent'}
+                        </Button>
+                        {r.stopped ? null : (
+                          <Button variant="ghost" size="sm" loading={markBusy === r.id} onClick={() => void stopRow(r)}>
+                            They asked to stop
+                          </Button>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <input
+                          className="input h-8 w-40 text-xs"
+                          placeholder="They replied…"
+                          value={replyDraft[r.id] ?? r.replyNote ?? ''}
+                          onChange={(e) => setReplyDraft((d) => ({ ...d, [r.id]: e.target.value }))}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              void saveReply(r);
+                            }
+                          }}
+                        />
+                        <Button variant="ghost" size="sm" onClick={() => void saveReply(r)}>
+                          Save note
+                        </Button>
+                      </div>
+                    </div>
                   </li>
                 ))}
               </ul>
+              <p className="mt-3 text-xs text-muted">
+                A tick here is your record of what you sent. Nothing is transmitted by TapGrow, and nothing
+                is claimed on your behalf.
+              </p>
             </Card>
           ) : null}
 

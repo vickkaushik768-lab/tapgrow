@@ -8,7 +8,7 @@ import { openDb } from '../../server/src/db';
 import { runMigrations } from '../../server/src/db/migrate';
 import { seedDemo } from '../../server/src/db/seed';
 import { createApp } from '../../server/src/app';
-import { restoreDatabase, retrySnapshotUntilStored } from '../../server/src/services/dbSync';
+import { pushSnapshotNowAndWait, restoreDatabase, retrySnapshotUntilStored } from '../../server/src/services/dbSync';
 import { TEST_PASSWORD } from '../helpers';
 
 /**
@@ -59,6 +59,8 @@ let failWrites = false;
 let failPuts = 0;
 /** Every object write attempted, so a test can see that retries stopped. */
 let putCount = 0;
+/** Simulates storage that accepts the connection and never answers. */
+let hangWrites = false;
 
 async function fakeFetch(input: unknown, init: { method?: string; body?: unknown } = {}): Promise<FakeResponse> {
   const url = new URL(typeof input === 'string' ? input : String(input));
@@ -83,6 +85,7 @@ async function fakeFetch(input: unknown, init: { method?: string; body?: unknown
     const key = url.pathname.slice(objectPath.length);
     if (method === 'POST') {
       putCount += 1;
+      if (hangWrites) return new Promise<FakeResponse>(() => undefined);
       if (failWrites || failPuts > 0) {
         if (failPuts > 0) failPuts -= 1;
         return reply(500, { message: 'storage unavailable' });
@@ -109,7 +112,7 @@ async function fakeFetch(input: unknown, init: { method?: string; body?: unknown
   return Promise.resolve(reply(404, { message: `unhandled ${method} ${url.pathname}` }));
 }
 
-describe('an account survives the instance that created it', () => {
+describe('an account survives the instance that created it, when the snapshot lands', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tapgrow-persist-'));
   const firstInstance = path.join(dir, 'first.db');
   const secondInstance = path.join(dir, 'second.db');
@@ -342,8 +345,74 @@ describe('when the snapshot store is failing', () => {
     });
     expect(existing.status).toBe(200);
 
+    // Back to healthy: a snapshot that lands clears the outage for whatever runs next.
     failWrites = false;
-    await sleep(400);
+    expect(await pushSnapshotNowAndWait(dbPath, 5000)).toBe(true);
     first.close();
   });
+});
+
+describe('when the snapshot store hangs instead of failing', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tapgrow-hang-'));
+
+  beforeAll(() => {
+    env.supabaseUrl = 'https://storage.invalid';
+    env.supabaseServiceRoleKey = 'test-service-role-key';
+    env.dbSyncBucket = 'tapgrow-private';
+    vi.stubGlobal('fetch', vi.fn(fakeFetch));
+    env.dbSyncRetryBaseMs = 20;
+    env.dbSyncSignupOutageMs = 150;
+  });
+
+  afterAll(() => {
+    hangWrites = false;
+    env.dbSyncRetryBaseMs = 2000;
+    env.dbSyncSignupOutageMs = 120000;
+    vi.unstubAllGlobals();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('refuses signups once a hung store has run past the bound', async () => {
+    const dbPath = path.join(dir, 'hang.db');
+    env.databasePath = dbPath;
+    const first = openDb(dbPath);
+    runMigrations(first);
+    seedDemo(first, { adminPassword: 'test-admin-password-1' });
+    const app = createApp(first);
+
+    // Start from a healthy state: one snapshot that lands clears any outage left by an earlier
+    // test, so the gate below is tripped by this test's hang and not by stale state.
+    expect(await pushSnapshotNowAndWait(dbPath, 5000)).toBe(true);
+
+    // The store takes the request and never answers. Nothing rejects, so only the deadline inside
+    // the storage call can notice, which is exactly the case that used to leave the gate open.
+    hangWrites = true;
+    const started = Date.now();
+    const firstSignup = await request(app).post('/api/auth/register').send({
+      email: 'hang-one@example.com',
+      password: TEST_PASSWORD,
+      fullName: 'Hang One',
+    });
+    expect(firstSignup.status).toBe(201);
+    // It answered after the bounded wait gave up, not immediately.
+    expect(Date.now() - started).toBeGreaterThan(7000);
+
+    // The hung attempt counts as an outage, so past the bound new signups stop.
+    await sleep(400);
+    const secondSignup = await request(app).post('/api/auth/register').send({
+      email: 'hang-two@example.com',
+      password: TEST_PASSWORD,
+      fullName: 'Hang Two',
+    });
+    expect(secondSignup.status).toBe(503);
+    expect(String(secondSignup.body?.error?.message || '')).toContain('cannot save new accounts');
+    expect(first.get('SELECT id FROM profiles WHERE email = ?', ['hang-two@example.com'])).toBeUndefined();
+
+    // Existing accounts keep working.
+    const signIn = await request(app).post('/api/auth/login').send({ email: 'hang-one@example.com', password: TEST_PASSWORD });
+    expect(signIn.status).toBe(200);
+
+    hangWrites = false;
+    first.close();
+  }, 40000);
 });

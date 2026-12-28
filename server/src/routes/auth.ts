@@ -2,13 +2,12 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { env } from '../env';
 import type { Db } from '../db';
-import { addDays, nowIso, randomToken, sha256, uuid } from '../lib/ids';
+import { nowIso, sha256, uuid } from '../lib/ids';
 import { hashPassword, passwordProblems, verifyPassword } from '../lib/password';
 import { badRequest, conflict, unavailable, unauthorized } from '../lib/errors';
 import { asyncHandler } from '../lib/http';
 import { loginSchema, registerSchema, emailSchema } from '../lib/validate';
 import { createSession, destroyAllSessions, destroySession, requireAuth, SESSION_COOKIE, cookieOptions } from '../lib/auth';
-import { sendMail, resetMail, verificationMail } from '../lib/mailer';
 import { audit } from '../lib/audit';
 import { authRateLimit } from '../lib/ratelimit';
 import { pushSnapshotNow, pushSnapshotNowAndWait, retrySnapshotUntilStored, signupStorageUnavailable } from '../services/dbSync';
@@ -54,19 +53,10 @@ export function authRouter(db: Db): Router {
          VALUES (?, ?, ?, ?, ?, 'user', 0, ?, ?)`,
         [id, input.email, hashPassword(password), input.fullName, input.phone ?? null, now, now],
       );
-      const token = randomToken(32);
-      db.run(
-        `INSERT INTO auth_tokens (id, profile_id, kind, token_hash, expires_at, created_at)
-         VALUES (?, ?, 'verify_email', ?, ?, ?)`,
-        [uuid(), id, sha256(token), addDays(now, 1), now],
-      );
-      const link = `${env.appUrl}/verify-email?token=${token}`;
-      await sendMail(db, {
-        to: input.email,
-        subject: 'Confirm your TapGrow email',
-        body: verificationMail(input.fullName, link),
-        kind: 'verify_email',
-      });
+      // No confirmation email and no verification step: TapGrow does not send email at all, so an
+      // account is simply an account. Password recovery is the operator's reset, which does not
+      // need a mailbox. email_verified stays in the data for older rows and reads 0 here, but
+      // nothing asks anyone to confirm anything.
       const session = createSession(db, id, req.headers['user-agent']);
       res.cookie(SESSION_COOKIE, session.token, cookieOptions());
       audit(db, { actorId: id, actorEmail: input.email, action: 'auth.registered', entityType: 'profile', entityId: id });
@@ -137,66 +127,23 @@ export function authRouter(db: Db): Router {
     res.json({ user: req.user ?? null });
   });
 
-  router.post(
-    '/verify-email',
-    authRateLimit,
-    asyncHandler(async (req, res) => {
-      const { token } = z.object({ token: z.string().min(10) }).parse(req.body);
-      const row = db.get(
-        `SELECT * FROM auth_tokens WHERE token_hash = ? AND kind = 'verify_email' AND used_at IS NULL`,
-        [sha256(token)],
-      );
-      if (!row) throw badRequest('That confirmation link is not valid. Request a new one.');
-      if (new Date(row.expires_at as string).getTime() < Date.now()) throw badRequest('That confirmation link has expired. Request a new one.');
-      db.run('UPDATE auth_tokens SET used_at = ? WHERE id = ?', [nowIso(), row.id]);
-      db.run('UPDATE profiles SET email_verified = 1, updated_at = ? WHERE id = ?', [nowIso(), row.profile_id]);
-      res.json({ ok: true });
-    }),
-  );
-
-  router.post(
-    '/resend-verification',
-    requireAuth,
-    authRateLimit,
-    asyncHandler(async (req, res) => {
-      const user = req.user!;
-      if (user.emailVerified) {
-        res.json({ ok: true, alreadyVerified: true });
-        return;
-      }
-      const now = nowIso();
-      const token = randomToken(32);
-      db.run(
-        `INSERT INTO auth_tokens (id, profile_id, kind, token_hash, expires_at, created_at)
-         VALUES (?, ?, 'verify_email', ?, ?, ?)`,
-        [uuid(), user.id, sha256(token), addDays(now, 1), now],
-      );
-      await sendMail(db, {
-        to: user.email,
-        subject: 'Confirm your TapGrow email',
-        body: verificationMail(user.fullName || 'there', `${env.appUrl}/verify-email?token=${token}`),
-        kind: 'verify_email',
-      });
-      res.json({ ok: true });
-    }),
-  );
-
+  /**
+   * Password recovery, without email.
+   *
+   * TapGrow does not send mail, so there is no link to send. The honest answer is that the
+   * operator resets it: an admin mints a one-time link on the Users screen and passes it over.
+   * This endpoint deliberately does not mint a token nobody can receive, and it answers the same
+   * way whether the address exists or not, so it cannot be used to probe for accounts.
+   */
   router.post(
     '/password-reset/request',
     authRateLimit,
     asyncHandler(async (req, res) => {
-      const { email } = z.object({ email: emailSchema }).parse(req.body);
-      const row = db.get('SELECT * FROM profiles WHERE email = ?', [email]);
-      if (row) {
-        const { token } = mintPasswordReset(db, String(row.id));
-        await sendMail(db, {
-          to: email,
-          subject: 'Reset your TapGrow password',
-          body: resetMail((row.full_name as string) || 'there', `${env.appUrl}/reset-password?token=${token}`),
-          kind: 'password_reset',
-        });
-      }
-      res.json({ ok: true, message: 'If that email has an account, a reset link is on its way.' });
+      z.object({ email: emailSchema }).parse(req.body);
+      res.json({
+        ok: true,
+        message: 'Password recovery is handled by the TapGrow team. Ask us and we will send you a one-time link.',
+      });
     }),
   );
 

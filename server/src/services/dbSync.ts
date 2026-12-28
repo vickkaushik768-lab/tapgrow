@@ -39,6 +39,22 @@ function headers(extra: Record<string, string> = {}): Record<string, string> {
   return { Authorization: `Bearer ${env.supabaseServiceRoleKey}`, ...extra };
 }
 
+/**
+ * Every call to the object store goes through here, with a deadline.
+ *
+ * A storage request that hangs instead of failing is the case that defeats a timeout wrapped
+ * around it: the promise never settles, so anything waiting on it waits forever and nothing ever
+ * records that storage is down. Aborting is what actually cancels the request and releases the
+ * slot, and the abort then surfaces as an ordinary error, which is treated as an outage.
+ */
+const STORAGE_TIMEOUT_MS = 15_000;
+
+function storageFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), STORAGE_TIMEOUT_MS);
+  return fetch(url, { ...init, signal: controller.signal }).finally(() => clearTimeout(timer));
+}
+
 function objectUrl(key: string, bucket: string = BUCKET()): string {
   return `${env.supabaseUrl}/storage/v1/object/${bucket}/${key}`;
 }
@@ -49,7 +65,7 @@ function uncached(url: string): string {
 }
 
 async function putObject(key: string, body: Buffer, contentType: string): Promise<void> {
-  const res = await fetch(objectUrl(key), {
+  const res = await storageFetch(objectUrl(key), {
     method: 'POST',
     headers: headers({ 'Content-Type': contentType, 'cache-control': 'no-store', 'x-upsert': 'true' }),
     body: new Uint8Array(body),
@@ -58,14 +74,14 @@ async function putObject(key: string, body: Buffer, contentType: string): Promis
 }
 
 async function getObject(key: string, bucket: string = BUCKET()): Promise<Buffer | null> {
-  const res = await fetch(uncached(objectUrl(key, bucket)), { headers: headers() });
+  const res = await storageFetch(uncached(objectUrl(key, bucket)), { headers: headers() });
   if (res.status === 404 || res.status === 400) return null;
   if (!res.ok) throw new Error(`download ${key} failed (${res.status})`);
   return Buffer.from(await res.arrayBuffer());
 }
 
 async function moveObject(from: string, to: string): Promise<void> {
-  const res = await fetch(`${env.supabaseUrl}/storage/v1/object/move`, {
+  const res = await storageFetch(`${env.supabaseUrl}/storage/v1/object/move`, {
     method: 'POST',
     headers: headers({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ bucketId: BUCKET(), sourceKey: from, destinationKey: to }),
@@ -93,7 +109,7 @@ function readMeta(raw: Buffer | null): SnapshotMeta | null {
 
 /** The snapshot bucket must exist and must be private; create it when it is missing. */
 async function ensurePrivateBucket(): Promise<void> {
-  const list = await fetch(`${env.supabaseUrl}/storage/v1/bucket`, { headers: headers() });
+  const list = await storageFetch(`${env.supabaseUrl}/storage/v1/bucket`, { headers: headers() });
   if (!list.ok) throw new Error(`bucket list failed (${list.status})`);
   const buckets = (await list.json()) as { name: string; public?: boolean }[];
   const found = buckets.find((b) => b.name === BUCKET());
@@ -101,7 +117,7 @@ async function ensurePrivateBucket(): Promise<void> {
     if (found.public) throw new Error(`bucket ${BUCKET()} is public; the database snapshot must not be world-readable`);
     return;
   }
-  const create = await fetch(`${env.supabaseUrl}/storage/v1/bucket`, {
+  const create = await storageFetch(`${env.supabaseUrl}/storage/v1/bucket`, {
     method: 'POST',
     headers: headers({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ id: BUCKET(), name: BUCKET(), public: false }),
@@ -129,7 +145,7 @@ async function migrateLegacySnapshot(): Promise<string | null> {
 async function purgeLegacyPublicSnapshot(): Promise<void> {
   if (LEGACY_BUCKET() === BUCKET()) return;
   try {
-    const list = await fetch(`${env.supabaseUrl}/storage/v1/object/list/${LEGACY_BUCKET()}`, {
+    const list = await storageFetch(`${env.supabaseUrl}/storage/v1/object/list/${LEGACY_BUCKET()}`, {
       method: 'POST',
       headers: headers({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ prefix: 'db', limit: 100 }),
@@ -141,7 +157,7 @@ async function purgeLegacyPublicSnapshot(): Promise<void> {
     const rows = (await list.json()) as { name: string }[];
     let removed = 0;
     for (const row of rows) {
-      const res = await fetch(objectUrl(`db/${row.name}`, LEGACY_BUCKET()), { method: 'DELETE', headers: headers() });
+      const res = await storageFetch(objectUrl(`db/${row.name}`, LEGACY_BUCKET()), { method: 'DELETE', headers: headers() });
       if (res.ok) removed += 1;
       else console.error(`[db-sync] could not delete public db/${row.name} (${res.status})`);
     }
@@ -162,8 +178,10 @@ async function purgeLegacyPublicSnapshot(): Promise<void> {
  */
 export async function restoreDatabase(
   dbPath: string,
-): Promise<{ restored: boolean; reason: string; fatal?: boolean }> {
-  if (!configured()) return { restored: false, reason: 'storage is not configured, starting from the local file or the seed' };
+): Promise<{ restored: boolean; reason: string; fatal?: boolean; state: BootRestoreState }> {
+  if (!configured()) {
+    return { restored: false, state: 'not_configured' as const, reason: 'storage is not configured, starting from the local file or the seed' };
+  }
   let lastError: Error | null = null;
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     try {
@@ -174,17 +192,18 @@ export async function restoreDatabase(
       if (!meta) {
         return {
           restored: false,
+          state: 'seeded_first_boot' as const,
           reason: 'no stored snapshot yet, starting from the seed (first boot for this bucket)',
         };
       }
       const localMtime = fs.existsSync(dbPath) ? fs.statSync(dbPath).mtimeMs : 0;
       const remoteTime = new Date(meta.updatedAt).getTime();
       if (!Number.isFinite(remoteTime) || remoteTime <= localMtime) {
-        return { restored: false, reason: 'stored snapshot is not newer than the local file' };
+        return { restored: false, state: 'local_copy_current' as const, reason: 'stored snapshot is not newer than the local file' };
       }
       const body = await getObject(meta.key || KEY);
       if (!body || body.length === 0) {
-        return { restored: false, reason: 'stored snapshot is missing or empty, starting from the seed' };
+        return { restored: false, state: 'stored_copy_missing' as const, reason: 'stored snapshot is missing or empty, starting from the seed' };
       }
       fs.mkdirSync(path.dirname(dbPath), { recursive: true });
       const tmp = `${dbPath}.restore-${Date.now()}`;
@@ -197,7 +216,7 @@ export async function restoreDatabase(
       await purgeLegacyPublicSnapshot();
       // A restore that worked means the stored copy is good again, so uploads resume.
       snapshotBlocked = false;
-      return { restored: true, reason: `restored snapshot from ${meta.updatedAt} (${meta.bytes} bytes) out of ${BUCKET()}` };
+      return { restored: true, state: 'restored' as const, reason: `restored snapshot from ${meta.updatedAt} (${meta.bytes} bytes) out of ${BUCKET()}` };
     } catch (err) {
       lastError = err as Error;
       if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, 1500 * attempt));
@@ -210,6 +229,7 @@ export async function restoreDatabase(
   return {
     restored: false,
     fatal: true,
+    state: 'failed' as const,
     reason: `a stored snapshot could not be restored after 3 attempts, so the boot is failing rather than serving a seeded database: ${lastError?.message ?? 'unknown error'}`,
   };
 }
@@ -233,9 +253,51 @@ function signature(dbPath: string): string {
   return [stamp(dbPath), stamp(`${dbPath}-wal`), stamp(`${dbPath}-shm`)].join('|');
 }
 
+/**
+ * What the boot restore did, so a health check can report it.
+ *
+ * This is the field that would have answered "why did the account disappear" on day one: a boot
+ * that seeded a fresh database while a stored snapshot existed is the exact shape of that bug, and
+ * it is invisible unless the process says so.
+ */
+export type BootRestoreState =
+  | 'restored'
+  | 'local_copy_current'
+  | 'seeded_first_boot'
+  | 'stored_copy_missing'
+  | 'not_configured'
+  | 'failed'
+  | 'unknown';
+
+let bootRestore: { state: BootRestoreState; reason: string; at: string } = {
+  state: 'unknown',
+  reason: 'the boot restore has not run in this process',
+  at: '',
+};
+
+export function recordBootRestore(result: { state: BootRestoreState; reason: string }): void {
+  bootRestore = { state: result.state, reason: result.reason, at: new Date().toISOString() };
+}
+
+export function bootRestoreState(): { state: BootRestoreState; reason: string; at: string } {
+  return bootRestore;
+}
+
 /** When the current run of snapshot failures began, or null while snapshots are landing. */
 let storageDownSince: number | null = null;
 let outageReported = false;
+
+/**
+ * Records that a snapshot attempt did not land.
+ *
+ * Called from the failure path and from the timeout path, because a request that hangs is as much
+ * an outage as one that is refused - and the timeout path is the only place that knows, if the
+ * request never settles.
+ */
+function markSnapshotFailure(reason: string): void {
+  if (storageDownSince === null) storageDownSince = Date.now();
+  console.error(`[db-sync] snapshot attempt failed (${reason})`);
+}
 
 /** How long snapshots have been failing without a single success in between. */
 export function snapshotOutageMs(now: number = Date.now()): number {
@@ -288,7 +350,7 @@ export async function pushSnapshot(dbPath: string): Promise<boolean> {
     const meta: SnapshotMeta = { updatedAt: new Date().toISOString(), bytes: bytes.length, seq, key: versionKey };
     await putObject(META_KEY, Buffer.from(JSON.stringify(meta)), 'application/json');
     if (previous && previous !== versionKey) {
-      await fetch(objectUrl(previous), { method: 'DELETE', headers: headers() }).catch(() => undefined);
+      await storageFetch(objectUrl(previous), { method: 'DELETE', headers: headers() }).catch(() => undefined);
     }
     lastSignature = sig;
     storageDownSince = null;
@@ -297,8 +359,7 @@ export async function pushSnapshot(dbPath: string): Promise<boolean> {
   } catch (err) {
     // Continuous failure is tracked, not just logged: past the bound, a signup we cannot store is
     // a signup we should not accept, so the register route asks this before creating an account.
-    if (storageDownSince === null) storageDownSince = Date.now();
-    console.error(`[db-sync] snapshot failed: ${(err as Error).message}`);
+    markSnapshotFailure((err as Error).message);
     return false;
   } finally {
     if (fs.existsSync(snapshotPath)) fs.rmSync(snapshotPath, { force: true });
@@ -336,25 +397,32 @@ export function pushSnapshotNow(dbPath: string = env.databasePath): void {
 }
 
 /**
- * Waits for a snapshot that includes the write which just happened.
+ * Makes one bounded attempt at a snapshot that includes the write which just happened.
  *
- * Used where the response must mean "durable". A signup answers 201 only after the snapshot
- * holding the new account is stored: a restart between the insert and the next sync would
- * otherwise lose the account, and the person's next sign-in would be told their password is
- * wrong. The wait is bounded so a slow or unavailable snapshot store cannot hold up the
- * response, and the periodic sync still retries the write.
+ * true means the snapshot that completed contains that write. false means durability is not yet
+ * proven - the store refused, was slow, or the attempt timed out - and it is the caller's job to
+ * decide what that means for its own response. This function promises nothing beyond the attempt:
+ * it does not retry, it does not survive the process, and a caller that answers "saved" on false
+ * is making a claim this function did not make.
  */
 export async function pushSnapshotNowAndWait(
   dbPath: string = env.databasePath,
   timeoutMs = 8000,
 ): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  const snapshotRunning = (): boolean => inFlight !== null;
   // A snapshot already running may have started before this write, so let it finish and then
-  // take one that is guaranteed to include it.
+  // take one that starts after it. That ordering is what makes a true result mean "includes the
+  // write"; a false result says nothing about what was stored.
   if (inFlight) {
-    try {
-      await inFlight;
-    } catch {
-      /* pushSnapshot reports its own failures and never rejects */
+    const remaining = Math.max(0, deadline - Date.now());
+    await Promise.race([inFlight.catch(() => false), new Promise((resolve) => setTimeout(resolve, remaining))]);
+    // Read it again after the await: the running snapshot may have finished while we waited.
+    if (snapshotRunning()) {
+      // It is still running: this attempt cannot be durable inside the caller's deadline, so say so
+      // now rather than waiting behind a request that may never settle. A hung attempt is an outage.
+      markSnapshotFailure(`a previous snapshot was still running after ${timeoutMs}ms`);
+      return false;
     }
   }
   const run = pushSnapshot(dbPath);
@@ -370,7 +438,9 @@ export async function pushSnapshotNowAndWait(
     timer = setTimeout(() => resolve(false), timeoutMs);
   });
   try {
-    return await Promise.race([run, bounded]);
+    const landed = await Promise.race([run, bounded]);
+    if (!landed) markSnapshotFailure(`no snapshot within ${timeoutMs}ms`);
+    return landed;
   } finally {
     if (timer) clearTimeout(timer);
   }
@@ -388,10 +458,12 @@ export async function pushSnapshotNowAndWait(
 export function retrySnapshotUntilStored(
   dbPath: string = env.databasePath,
   context: { reason: string; profileId?: string } = { reason: 'unspecified' },
-  options: { baseDelayMs?: number; maxDelayMs?: number } = {},
+  options: { baseDelayMs?: number; maxDelayMs?: number; attemptTimeoutMs?: number } = {},
 ): { done: Promise<boolean>; stop: () => void; attempts: () => number } {
   const base = options.baseDelayMs ?? env.dbSyncRetryBaseMs;
   const max = options.maxDelayMs ?? 60_000;
+  // Short on purpose: one hung attempt must not hold the worker, so the loop keeps cycling.
+  const attemptTimeout = options.attemptTimeoutMs ?? 5_000;
   let stopped = false;
   let attempt = 0;
   let resolveDone: (value: boolean) => void = () => undefined;
@@ -409,7 +481,7 @@ export function retrySnapshotUntilStored(
     let delay = base;
     while (!stopped) {
       attempt += 1;
-      const stored = await pushSnapshotNowAndWait(dbPath, 30_000);
+      const stored = await pushSnapshotNowAndWait(dbPath, attemptTimeout);
       if (stored) {
         console.log(`[db-sync] snapshot for ${label} landed on attempt ${attempt}`);
         resolveDone(true);

@@ -78,8 +78,6 @@ export const env = {
   razorpayWebhookSecret: str('RAZORPAY_WEBHOOK_SECRET', ''),
 
   // email
-  resendApiKey: str('RESEND_API_KEY', ''),
-  mailFrom: str('MAIL_FROM', 'TapGrow <no-reply@tapgrow.in>'),
 
   // bootstrap
   adminEmail: str('ADMIN_EMAIL', ''),
@@ -118,12 +116,6 @@ export function integrationStatus() {
       implemented: false,
       configured: Boolean(env.razorpayKeyId && env.razorpayKeySecret),
       note: 'Adapter is a documented stub (not implemented). Payments run on UPI per the owner instruction.',
-    },
-    email: {
-      provider: 'resend',
-      configured: Boolean(env.resendApiKey),
-      missing: env.resendApiKey ? [] : ['RESEND_API_KEY'],
-      note: 'Without RESEND_API_KEY, mail is written to the email_outbox table (status queued) so verification and reset tokens stay testable in the app log.',
     },
     supabase: {
       configured: Boolean(env.supabaseUrl && env.supabaseServiceRoleKey),

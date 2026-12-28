@@ -7,6 +7,7 @@ import {
 } from './consent';
 import { issueTicket, ticketFromRow, type CaptureOffer, type OfferTicket } from './offers';
 import { normalizeIndianMobile } from '../../../shared/phone';
+import { audit } from '../lib/audit';
 
 export { normalizeIndianMobile };
 
@@ -289,6 +290,38 @@ export function restoreCustomer(db: Db, customerId: string, actor: { id: string;
         WHERE customer_id = ? AND honoured_at IS NULL`,
       [now, actor.email, note.slice(0, 300), customerId],
     );
+  });
+  return db.get('SELECT * FROM customers WHERE id = ?', [customerId]) as Row;
+}
+
+/**
+ * An operator recording that a customer asked to stop, after reading the reply on their phone.
+ *
+ * TapGrow has no WhatsApp connection, so the reply never reaches the app; this is how the person who
+ * read it writes it down. It sets the same flag the counts read (unsubscribed_at, consent cleared),
+ * so the campaign screen cannot keep counting someone as messageable after this. It deliberately
+ * does not write a customer_withdrawals row: that table is the customer's own signed notice, and an
+ * operator typing on their behalf is not that. The audit log carries who did it and the note.
+ */
+export function stopCustomer(db: Db, customerId: string, actor: { id: string; email: string }, note: string): Row | null {
+  const customer = db.get('SELECT * FROM customers WHERE id = ?', [customerId]) as Row | undefined;
+  if (!customer) return null;
+  const now = nowIso();
+  db.run(
+    `UPDATE customers
+        SET unsubscribed_at = COALESCE(unsubscribed_at, ?), whatsapp_marketing_consent = 0, sms_marketing_consent = 0,
+            marketing_eligible = 0, updated_at = ?
+      WHERE id = ?`,
+    [now, now, customerId],
+  );
+  audit(db, {
+    actorId: actor.id,
+    actorEmail: actor.email,
+    action: 'customer.stopped_by_operator',
+    entityType: 'customer',
+    entityId: customerId,
+    businessId: customer.business_id as string,
+    metadata: { note: note.slice(0, 300), source: 'operator read a reply' },
   });
   return db.get('SELECT * FROM customers WHERE id = ?', [customerId]) as Row;
 }

@@ -1,6 +1,7 @@
 import type { Db } from '../db';
 import { badRequest, notFound } from '../lib/errors';
 import { nowIso, uuid } from '../lib/ids';
+import { stopCustomer } from './customers';
 
 /**
  * The campaign layer, dry run only.
@@ -382,7 +383,14 @@ export function queueCampaign(db: Db, campaignId: string, actorEmail: string) {
 }
 
 export function queueForCampaign(db: Db, campaignId: string) {
-  return db.all('SELECT * FROM whatsapp_queue WHERE campaign_id = ? ORDER BY created_at, id', [campaignId]).map((r) => ({
+  return db
+    .all(
+      `SELECT q.*, c.unsubscribed_at AS customer_unsubscribed_at
+         FROM whatsapp_queue q LEFT JOIN customers c ON c.id = q.customer_id
+        WHERE q.campaign_id = ? ORDER BY q.created_at, q.id`,
+      [campaignId],
+    )
+    .map((r) => ({
     id: r.id as string,
     phone: r.phone as string,
     rendered: r.rendered as string,
@@ -390,5 +398,57 @@ export function queueForCampaign(db: Db, campaignId: string) {
     reason: (r.reason as string) ?? null,
     costPaise: Number(r.cost_paise),
     createdAt: r.created_at as string,
+    markedSentAt: (r.marked_sent_at as string) ?? null,
+    markedSentBy: (r.marked_sent_by as string) ?? null,
+    replyNote: (r.reply_note as string) ?? null,
+    repliedAt: (r.replied_at as string) ?? null,
+    /** True once the customer has asked to stop, so the row can say so instead of offering it again. */
+    stopped: Boolean(r.customer_unsubscribed_at),
   }));
+}
+
+/**
+ * Records that the operator sent one queue row from their own WhatsApp, or clears it.
+ *
+ * This is deliberately not called "sent": TapGrow has no way to know a message arrived, and a
+ * record that claims more than it can see is how an operator ends up apologising to a customer.
+ */
+export function markQueueRowSent(db: Db, campaignId: string, rowId: string, actorEmail: string, sent: boolean) {
+  const row = db.get('SELECT id, campaign_id FROM whatsapp_queue WHERE id = ? AND campaign_id = ?', [rowId, campaignId]);
+  if (!row) throw badRequest('That queue row is not on this campaign.');
+  const now = nowIso();
+  if (sent) {
+    db.run('UPDATE whatsapp_queue SET marked_sent_at = ?, marked_sent_by = ?, updated_at = ? WHERE id = ?', [now, actorEmail, now, rowId]);
+  } else {
+    db.run('UPDATE whatsapp_queue SET marked_sent_at = NULL, marked_sent_by = NULL, updated_at = ? WHERE id = ?', [now, rowId]);
+  }
+  return queueForCampaign(db, campaignId);
+}
+
+/** Records that someone answered, and what they said, against the row it came from. */
+export function setQueueReplyNote(db: Db, campaignId: string, rowId: string, note: string) {
+  const row = db.get('SELECT id FROM whatsapp_queue WHERE id = ? AND campaign_id = ?', [rowId, campaignId]);
+  if (!row) throw badRequest('That queue row is not on this campaign.');
+  const now = nowIso();
+  const trimmed = note.trim().slice(0, 300);
+  if (trimmed) {
+    db.run('UPDATE whatsapp_queue SET reply_note = ?, replied_at = ?, updated_at = ? WHERE id = ?', [trimmed, now, now, rowId]);
+  } else {
+    db.run('UPDATE whatsapp_queue SET reply_note = NULL, replied_at = NULL, updated_at = ? WHERE id = ?', [now, rowId]);
+  }
+  return queueForCampaign(db, campaignId);
+}
+
+/**
+ * Records that the customer asked to stop, from the queue row where the operator saw the reply.
+ *
+ * This sets the customer's own flag through stopCustomer, so every count on the campaign screen
+ * follows immediately. A stop that only wrote a note here would leave the person in the reachable
+ * numbers, which is the one thing this must never do.
+ */
+export function stopFromQueueRow(db: Db, campaignId: string, rowId: string, actor: { id: string; email: string }, note: string) {
+  const row = db.get('SELECT id, customer_id, business_id FROM whatsapp_queue WHERE id = ? AND campaign_id = ?', [rowId, campaignId]);
+  if (!row) throw badRequest('That queue row is not on this campaign.');
+  const customer = stopCustomer(db, String(row.customer_id), actor, note || 'asked to stop, read on the operator\'s phone');
+  return { customer, rows: queueForCampaign(db, campaignId) };
 }

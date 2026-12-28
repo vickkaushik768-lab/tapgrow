@@ -355,12 +355,16 @@ describe('auth', () => {
     expect(dup.status).toBe(409);
   });
 
-  it('runs the password reset flow and revokes old sessions', async () => {
-    await registerUser(h.agent, 'reset@example.com');
-    const req = await request(h.app).post('/api/auth/password-reset/request').send({ email: 'reset@example.com' });
-    expect(req.status).toBe(200);
-    const mail = h.db.get("SELECT body FROM email_outbox WHERE kind = 'password_reset' ORDER BY created_at DESC LIMIT 1");
-    const token = /token=([A-Za-z0-9_-]+)/.exec(mail!.body as string)![1];
+  it('resets a password through the admin link and revokes old sessions', async () => {
+    // TapGrow sends no email, so the only way back in is the link an admin mints on the Users
+    // screen. This is that flow end to end, including the part that matters: the old session dies.
+    const owner = await registerUser(h.agent, 'reset@example.com');
+    const admin = request.agent(h.app);
+    await admin.post('/api/auth/login').send(ADMIN);
+    const minted = await admin.post(`/api/admin/users/${owner.id}/password-reset`).send({});
+    expect(minted.status).toBe(200);
+    const token = /token=([A-Za-z0-9_-]+)/.exec(minted.body.url as string)![1];
+
     const confirm = await request(h.app).post('/api/auth/password-reset/confirm').send({ token, password: TEST_NEW_PASSWORD });
     expect(confirm.status).toBe(200);
     const oldLogin = await request(h.app).post('/api/auth/login').send({ email: 'reset@example.com', password: TEST_PASSWORD });
@@ -369,18 +373,20 @@ describe('auth', () => {
     expect(newLogin.status).toBe(200);
     const reused = await request(h.app).post('/api/auth/password-reset/confirm').send({ token, password: `${TEST_NEW_PASSWORD}-reuse` });
     expect(reused.status).toBe(400);
+    // The session that existed before the reset is gone.
+    expect((await h.agent.get('/api/auth/me')).body.user ?? null).toBeNull();
   });
 
-  it('verifies an email from the token in the outbox', async () => {
-    await registerUser(h.agent, 'verify@example.com');
-    const me = await h.agent.get('/api/auth/me');
-    expect(me.body.user.emailVerified).toBe(false);
-    const mail = h.db.get("SELECT body FROM email_outbox WHERE kind = 'verify_email' AND to_email = 'verify@example.com' ORDER BY created_at DESC LIMIT 1");
-    const token = /token=([A-Za-z0-9_-]+)/.exec(mail!.body as string)![1];
-    const res = await request(h.app).post('/api/auth/verify-email').send({ token });
-    expect(res.status).toBe(200);
-    const after = await h.agent.get('/api/auth/me');
-    expect(after.body.user.emailVerified).toBe(true);
+  it('does not send mail on signup and does not ask anyone to confirm an address', async () => {
+    // The old flow wrote a verification token and a queued email. Neither happens now: an account
+    // is simply an account, and the only recovery is the admin reset.
+    const owner = await registerUser(h.agent, 'no-mail@example.com');
+    const outbox = h.db.get("SELECT COUNT(*) AS c FROM email_outbox WHERE to_email = 'no-mail@example.com'")!;
+    expect(Number(outbox.c)).toBe(0);
+    const tokens = h.db.get("SELECT COUNT(*) AS c FROM auth_tokens WHERE profile_id = ?", [owner.id])!;
+    expect(Number(tokens.c)).toBe(0);
+    // Signing up still signs you in.
+    expect((await h.agent.get('/api/auth/me')).body.user.email).toBe('no-mail@example.com');
   });
 });
 

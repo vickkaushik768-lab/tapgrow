@@ -9,6 +9,7 @@ import { attachUser } from './lib/auth';
 import { errorHandler, notFoundHandler } from './lib/http';
 import { rateLimit } from './lib/ratelimit';
 import { AppError } from './lib/errors';
+import { bootRestoreState } from './services/dbSync';
 import { authRouter } from './routes/auth';
 import { businessRouter } from './routes/businesses';
 import { adminRouter } from './routes/admin';
@@ -77,8 +78,34 @@ export function createApp(db: Db): Express {
   app.use('/api/uploads', uploadRouter());
   app.use('/api/notifications', notificationRouter(db));
 
+  /**
+   * Health, which touches the database.
+   *
+   * A check that reads nothing cannot fail, so it cannot tell a working service from one that
+   * booted on an empty or half-restored file. This counts a real table, reports what the boot
+   * restore did, and answers 503 when the database cannot be read. It is also what the keep-warm
+   * workflow pings, which is why it is cheap: one indexed count, no joins.
+   */
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, service: 'tapgrow', database: db.dialect, time: new Date().toISOString() });
+    let database: 'ok' | 'unreadable' = 'ok';
+    let profiles: number | null = null;
+    try {
+      profiles = Number(db.get('SELECT COUNT(*) AS c FROM profiles')?.c ?? 0);
+    } catch (err) {
+      database = 'unreadable';
+      console.error(`[health] database read failed: ${(err as Error).message}`);
+    }
+    const restore = bootRestoreState();
+    const ok = database === 'ok';
+    res.status(ok ? 200 : 503).json({
+      ok,
+      service: 'tapgrow',
+      dialect: db.dialect,
+      database,
+      profiles,
+      restore,
+      time: new Date().toISOString(),
+    });
   });
 
   app.get('/q/:code', qrResolveHandler(db));

@@ -28,7 +28,6 @@ const Terms = lazy(() => import('./pages/public/Legal').then((m) => ({ default: 
 const Refund = lazy(() => import('./pages/public/Legal').then((m) => ({ default: m.Refund })));
 const Login = lazy(() => import('./pages/public/Auth').then((m) => ({ default: m.Login })));
 const Register = lazy(() => import('./pages/public/Auth').then((m) => ({ default: m.Register })));
-const VerifyEmail = lazy(() => import('./pages/public/Auth').then((m) => ({ default: m.VerifyEmail })));
 const ForgotPassword = lazy(() => import('./pages/public/Auth').then((m) => ({ default: m.ForgotPassword })));
 const ResetPassword = lazy(() => import('./pages/public/Auth').then((m) => ({ default: m.ResetPassword })));
 
@@ -103,7 +102,6 @@ export default function App() {
         <Route path="/b/:slug" element={<BusinessPage />} />
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
-        <Route path="/verify-email" element={<VerifyEmail />} />
         <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="/reset-password" element={<ResetPassword />} />
 

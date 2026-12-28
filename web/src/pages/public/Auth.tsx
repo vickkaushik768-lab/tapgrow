@@ -57,7 +57,7 @@ export function Login() {
   }
 
   return (
-    <AuthShell title="Welcome back." subtitle="Sign in to your business dashboard." footer={<>New to TapGrow? <Link to="/register" className="link-quiet">Create an account</Link></>}>
+    <AuthShell title="Welcome back." subtitle="Sign in to continue." footer={<>New to TapGrow? <Link to="/register" className="link-quiet">Create an account</Link></>}>
       <form onSubmit={submit} className="space-y-4">
         {error ? <Alert tone="danger">{error}</Alert> : null}
         <Field label="Email"><Input type="email" autoComplete="email" inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required /></Field>
@@ -120,55 +120,21 @@ export function Register() {
   );
 }
 
-export function VerifyEmail() {
-  const [params] = useSearchParams();
-  const [state, setState] = useState<'idle' | 'ok' | 'error'>(params.get('token') ? 'idle' : 'error');
-  const [message, setMessage] = useState(params.get('token') ? '' : 'This link is missing its token.');
-  const [busy, setBusy] = useState(false);
-
-  React.useEffect(() => {
-    const token = params.get('token');
-    if (!token) return;
-    setBusy(true);
-    api.post('/api/auth/verify-email', { token })
-      .then(() => setState('ok'))
-      .catch((err) => { setState('error'); setMessage(err instanceof ApiError ? err.message : 'That link did not work.'); })
-      .finally(() => setBusy(false));
-  }, [params]);
-
-  return (
-    <AuthShell title="Email confirmation" subtitle="Confirming the address on your TapGrow account.">
-      {busy ? <p className="text-sm text-muted">Checking your link…</p> : null}
-      {state === 'ok' ? <Alert tone="success" title="Email confirmed">You can close this page and continue in your dashboard.</Alert> : null}
-      {state === 'error' ? <Alert tone="danger" title="Link not accepted">{message}</Alert> : null}
-      <Link to="/app"><Button className="w-full">Go to dashboard</Button></Link>
-    </AuthShell>
-  );
-}
-
 export function ForgotPassword() {
-  const [email, setEmail] = useState('');
-  const [sent, setSent] = useState(false);
-  const [busy, setBusy] = useState(false);
   return (
-    <AuthShell title="Reset your password." subtitle="We will email you a link that works once, for one hour." footer={<Link to="/login" className="link-quiet">Back to sign in</Link>}>
-      {sent ? <Alert tone="success">If that address has an account, a reset link is on its way.</Alert> : null}
-      <form
-        className="space-y-4"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          setBusy(true);
-          try {
-            await api.post('/api/auth/password-reset/request', { email });
-            setSent(true);
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        <Field label="Email"><Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></Field>
-        <Button type="submit" className="w-full" loading={busy}>Send reset link</Button>
-      </form>
+    <AuthShell
+      title="Forgot your password?"
+      subtitle="TapGrow does not send email, so there is no reset link to wait for. The TapGrow team resets it for you."
+      footer={<Link to="/login" className="link-quiet">Back to sign in</Link>}
+    >
+      <Alert tone="info" title="Ask us to reset it">
+        Message the TapGrow team from the number or address you signed up with, and we will send you a
+        one-time link. It works once, for one hour, and signs you out of every other device when you use it.
+      </Alert>
+      <p className="text-sm text-muted">
+        Nothing to fill in here. If you are the platform owner, you can reset any account from the admin
+        Users screen.
+      </p>
     </AuthShell>
   );
 }
