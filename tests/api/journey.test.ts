@@ -940,10 +940,10 @@ describe('win-back and loyalty mean what they say', () => {
     // The old visitor last came in 60 days ago; the fourth was added 90 days ago and never captured
     // again, so there is no recorded visit at all.
     const old = h.db.get("SELECT id FROM customers WHERE phone_e164 = ?", ['+919876500402']);
-    h.db.run('UPDATE customers SET last_capture_at = ? WHERE id = ?', [new Date(Date.now() - 60 * 86400000).toISOString(), old.id]);
+    h.db.run('UPDATE customers SET last_capture_at = ? WHERE id = ?', [new Date(Date.now() - 60 * 86400000).toISOString(), old!.id]);
     const never = h.db.get("SELECT id FROM customers WHERE phone_e164 = ?", ['+919876500404']);
     h.db.run('UPDATE customers SET last_capture_at = NULL, created_at = ? WHERE id = ?', [
-      new Date(Date.now() - 90 * 86400000).toISOString(), never.id,
+      new Date(Date.now() - 90 * 86400000).toISOString(), never!.id,
     ]);
 
     const admin = request.agent(h.app);

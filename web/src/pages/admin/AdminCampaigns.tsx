@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Badge, Button, Card, Field, Input, Select, Skeleton, Textarea, useToast } from '../../components/ui';
 import { useApiData } from '../../lib/auth';
 import { api, ApiError, formatDate } from '../../lib/api';
@@ -50,8 +50,9 @@ export default function AdminCampaigns() {
   const businesses = useApiData<{ businesses: any[] }>('/api/admin/businesses?limit=200');
   const [businessId, setBusinessId] = useState('');
   const [kind, setKind] = useState<Kind>('festival');
-  const [lapsedDays, setLapsedDays] = useState('30');
-  const [windowLoadedFor, setWindowLoadedFor] = useState('');
+  // Null until the stored window has been read back from the server: a hard-coded 30 here would
+  // overwrite a saved value on every reload.
+  const [lapsedDays, setLapsedDays] = useState<string | null>(null);
   const [occasion, setOccasion] = useState('Diwali');
   const [name, setName] = useState('Diwali greeting');
   const [body, setBody] = useState('Hi {{name}}, {{business}} wishes you a happy Diwali. Show this message for {{offer}} off your next order.');
@@ -67,6 +68,12 @@ export default function AdminCampaigns() {
   const toast = useToast();
 
   const list = businesses.data?.businesses ?? [];
+  const requestSeq = useRef(0);
+  // A window belongs to a business: when the business changes, forget the field so the next read
+  // comes from the server instead of carrying the previous business's number across.
+  useEffect(() => {
+    setLapsedDays(null);
+  }, [businessId]);
   useEffect(() => {
     if (!businessId && list.length > 0) setBusinessId(list[0].id);
   }, [list, businessId]);
@@ -74,29 +81,23 @@ export default function AdminCampaigns() {
   // Count the audience whenever the business or the kind changes, before any message is written.
   useEffect(() => {
     if (!businessId) return;
-    let alive = true;
+    const myRequest = ++requestSeq.current;
     void (async () => {
       try {
-        const storedWindow = windowLoadedFor === businessId;
-        const query = `/api/admin/campaigns/audience?businessId=${businessId}&kind=${kind}${storedWindow ? `&lapsedDays=${lapsedDays}` : ''}`;
-        const res = await api.get<{ audience: Audience; winbackDays: number }>(query);
+        // With no window in state the request carries none, so the server answers with the stored
+        // window and that window's counts. Once the field holds it, the request carries it.
+        const window = lapsedDays === null ? '' : `&lapsedDays=${lapsedDays}`;
+        const res = await api.get<{ audience: Audience; winbackDays: number }>(`/api/admin/campaigns/audience?businessId=${businessId}&kind=${kind}${window}`);
         const w = await api.get<{ wallet: any }>(`/api/admin/whatsapp/wallet?businessId=${businessId}`);
-        if (alive) {
-          setAudience(res.audience);
-          setWallet(w.wallet);
-          if (!storedWindow) {
-            setLapsedDays(String(res.winbackDays));
-            setWindowLoadedFor(businessId);
-          }
-        }
+        if (myRequest !== requestSeq.current) return; // a newer request has already answered
+        setAudience(res.audience);
+        setWallet(w.wallet);
+        if (lapsedDays === null) setLapsedDays(String(res.winbackDays));
       } catch {
-        if (alive) setAudience(null);
+        if (myRequest === requestSeq.current) setAudience(null);
       }
     })();
-    return () => {
-      alive = false;
-    };
-  }, [businessId, kind, lapsedDays, windowLoadedFor]);
+  }, [businessId, kind, lapsedDays]);
 
   useEffect(() => {
     setPreview(null);
@@ -106,7 +107,7 @@ export default function AdminCampaigns() {
     setBusy(true);
     setError(null);
     try {
-      const res = await api.post<{ count: number; recipients: Recipient[] }>('/api/admin/campaigns/preview', { businessId, kind, body, lapsedDays: Number(lapsedDays) });
+      const res = await api.post<{ count: number; recipients: Recipient[] }>('/api/admin/campaigns/preview', { businessId, kind, body, lapsedDays: Number(lapsedDays ?? 0) || undefined });
       setPreview(res);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Could not build the preview.');
@@ -131,9 +132,10 @@ export default function AdminCampaigns() {
 
   async function saveWindow(days: number) {
     try {
-      const saved = await api.put<{ winbackDays: number }>('/api/admin/campaigns/settings', { businessId, winbackDays: days });
-      setLapsedDays(String(saved.winbackDays));
-      toast.push(`Win-back window saved: ${saved.winbackDays} days.`, 'success');
+      const res = await api.put<{ winbackDays: number }>('/api/admin/campaigns/settings', { businessId, winbackDays: days });
+      // Take the server's value, not the typed one, so the field cannot disagree with what is stored.
+      setLapsedDays(String(res.winbackDays));
+      toast.push(`Win-back window saved: ${res.winbackDays} days.`, 'success');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Could not save the win-back window.');
     }
@@ -210,17 +212,18 @@ export default function AdminCampaigns() {
           <Card className="p-4 sm:p-5">
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div>
-                <p className="font-display text-xl leading-tight">Who this can reach</p>
+                <p className="font-display text-xl leading-tight">The audience</p>
                 <p className="mt-1 text-sm text-muted">
-                  Counted from the customers this business captured, by what each one actually ticked.
+                  One number for this campaign, one picture of the business behind it.
                 </p>
               </div>
               <div className="text-right">
                 <p className="font-display text-3xl leading-none">{audience ? audience.forKind : '—'}</p>
-                <p className="mt-1 text-[10px] uppercase tracking-[0.12em] text-muted">can be messaged on WhatsApp</p>
+                <p className="mt-1 text-[10px] uppercase tracking-[0.12em] text-muted">this campaign reaches</p>
               </div>
             </div>
-            <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-5">
+            <p className="mt-5 text-[10px] uppercase tracking-[0.12em] text-muted">Everyone captured, by what each one ticked</p>
+            <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-5">
               <div className="rounded-xl border border-hairline bg-white px-3 py-2">
                 <p className="font-display text-xl leading-none">{audience?.total ?? '—'}</p>
                 <p className="mt-1 text-[10px] uppercase tracking-[0.12em] text-muted">captured</p>
@@ -236,15 +239,15 @@ export default function AdminCampaigns() {
               <div className="mt-4 flex flex-wrap items-end gap-2 rounded-xl border border-hairline bg-white px-3 py-3">
                 <Field label="Lapsed after" hint="Days since the last recorded visit.">
                   <Input
-                    value={lapsedDays}
+                    value={lapsedDays ?? ''}
                     onChange={(e) => setLapsedDays(e.target.value)}
                     className="w-24"
                     aria-label="Win-back window in days"
                   />
                 </Field>
-                <Button size="sm" variant="secondary" onClick={() => void saveWindow(Number(lapsedDays))}>Save window</Button>
+                <Button size="sm" variant="secondary" onClick={() => void saveWindow(Number(lapsedDays ?? 0))}>Save window</Button>
                 <p className="text-xs text-muted">
-                  {audience ? `${audience.lapsed} of ${audience.reachable} reachable customers have not been back in ${lapsedDays} days.` : ''}
+                  {audience ? `${audience.lapsed} of ${audience.reachable} reachable customers have not been back in ${lapsedDays ?? audience.winbackDays} days.` : ''}
                 </p>
               </div>
             ) : null}
@@ -263,11 +266,17 @@ export default function AdminCampaigns() {
               </p>
             ) : null}
 
-            {audience && audience.total > audience.reachable ? (
+            {/* One figure for the business, one for this campaign, and never the same label on both:
+                the big number is what this campaign reaches, and the reachable total is stated once
+                here in words so nobody has to subtract one from the other. */}
+            {audience ? (
               <p className="mt-3 text-xs text-muted">
-                {audience.total} captured, {audience.reachable} may be messaged on WhatsApp. The rest ticked nothing, ticked SMS
-                only, or asked to stop.
-                {audience.kindNeedsBirthday ? ` A birthday campaign narrows that to ${audience.forKind}, because it needs a day and month.` : ''}
+                {audience.total} captured, {audience.reachable} can be messaged on WhatsApp at all
+                {audience.total > audience.reachable ? ' (the rest ticked nothing, ticked SMS only, or asked to stop)' : ''}.
+                {' '}This campaign reaches {audience.forKind} of those {audience.reachable}
+                {kind === 'birthday' ? ', because it needs a birthday' : ''}
+                {kind === 'win_back' ? `, because only they have been away longer than ${lapsedDays ?? audience.winbackDays} days` : ''}
+                {kind === 'loyalty' ? ', because only they have been captured more than once' : ''}.
               </p>
             ) : null}
           </Card>
