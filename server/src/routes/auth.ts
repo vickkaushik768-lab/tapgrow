@@ -4,14 +4,15 @@ import { env } from '../env';
 import type { Db } from '../db';
 import { addDays, nowIso, randomToken, sha256, uuid } from '../lib/ids';
 import { hashPassword, passwordProblems, verifyPassword } from '../lib/password';
-import { badRequest, conflict, unauthorized } from '../lib/errors';
+import { badRequest, conflict, unavailable, unauthorized } from '../lib/errors';
 import { asyncHandler } from '../lib/http';
 import { loginSchema, registerSchema, emailSchema } from '../lib/validate';
 import { createSession, destroyAllSessions, destroySession, requireAuth, SESSION_COOKIE, cookieOptions } from '../lib/auth';
 import { sendMail, resetMail, verificationMail } from '../lib/mailer';
 import { audit } from '../lib/audit';
 import { authRateLimit } from '../lib/ratelimit';
-import { pushSnapshotNow } from '../services/dbSync';
+import { pushSnapshotNow, pushSnapshotNowAndWait, retrySnapshotUntilStored, signupStorageUnavailable } from '../services/dbSync';
+import { mintPasswordReset } from '../services/passwordReset';
 
 export function authRouter(db: Db): Router {
   const router = Router();
@@ -39,6 +40,13 @@ export function authRouter(db: Db): Router {
       const existing = db.get('SELECT id FROM profiles WHERE email = ?', [input.email]);
       if (existing) throw conflict('An account with that email already exists. Sign in instead.');
 
+      // A signup we cannot store is a signup we should not accept: a retry inside this process
+      // does not survive a restart. Existing accounts and sessions are untouched by this.
+      if (signupStorageUnavailable()) {
+        throw unavailable('TapGrow cannot save new accounts right now because its storage is not responding. Please try again in a few minutes.');
+      }
+
+
       const id = uuid();
       const now = nowIso();
       db.run(
@@ -62,8 +70,19 @@ export function authRouter(db: Db): Router {
       const session = createSession(db, id, req.headers['user-agent']);
       res.cookie(SESSION_COOKIE, session.token, cookieOptions());
       audit(db, { actorId: id, actorEmail: input.email, action: 'auth.registered', entityType: 'profile', entityId: id });
-      // A new account is durable at once, not up to DB_SYNC_SECONDS later.
-      pushSnapshotNow();
+      // A new account is durable before this response leaves, in the common case: the snapshot
+      // holding it is stored first, bounded so a slow store cannot hold up a signup. If the store
+      // does not answer in time the account still exists and the session still works, so the
+      // response stays 201 - telling the person their signup failed when it did not would be worse,
+      // and their retry would hit "email already in use". A background retry keeps trying until a
+      // snapshot lands, and any later snapshot makes this account durable because it is the whole
+      // file.
+      const stored = await pushSnapshotNowAndWait();
+      if (!stored) {
+        retrySnapshotUntilStored(env.databasePath, { reason: 'signup', profileId: id }, {
+          baseDelayMs: env.dbSyncRetryBaseMs,
+        });
+      }
       res.status(201).json({ user: publicUser(db.get('SELECT * FROM profiles WHERE id = ?', [id])!), token: session.token });
     }),
   );
@@ -169,13 +188,7 @@ export function authRouter(db: Db): Router {
       const { email } = z.object({ email: emailSchema }).parse(req.body);
       const row = db.get('SELECT * FROM profiles WHERE email = ?', [email]);
       if (row) {
-        const now = nowIso();
-        const token = randomToken(32);
-        db.run(
-          `INSERT INTO auth_tokens (id, profile_id, kind, token_hash, expires_at, created_at)
-           VALUES (?, ?, 'password_reset', ?, ?, ?)`,
-          [uuid(), row.id, sha256(token), new Date(Date.now() + 3_600_000).toISOString(), now],
-        );
+        const { token } = mintPasswordReset(db, String(row.id));
         await sendMail(db, {
           to: email,
           subject: 'Reset your TapGrow password',

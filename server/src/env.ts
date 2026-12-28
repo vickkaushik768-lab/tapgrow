@@ -52,6 +52,10 @@ export const env = {
   databasePath: str('DATABASE_PATH', path.resolve(process.cwd(), 'data', 'tapgrow.db')),
   databaseUrl: str('DATABASE_URL', ''),
   dbSyncSeconds: num('DB_SYNC_SECONDS', 15),
+  /** First wait before a failed signup snapshot is retried; doubles up to a minute. */
+  dbSyncRetryBaseMs: num('DB_SYNC_RETRY_BASE_MS', 2000),
+  /** How long snapshots may keep failing before new signups are refused rather than accepted and lost. */
+  dbSyncSignupOutageMs: num('DB_SYNC_SIGNUP_OUTAGE_MS', 120000),
   // The SQLite snapshot holds every account, so it lives in a PRIVATE bucket. The public
   // storage bucket is for images the product serves to browsers and nothing else.
   dbSyncBucket: str('DB_SYNC_BUCKET', 'tapgrow-private'),

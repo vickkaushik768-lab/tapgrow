@@ -10,6 +10,13 @@ const dbPath = env.databasePath;
 if (env.databaseMode === 'sqlite') {
   void restoreDatabase(dbPath).then((result) => {
     console.log(`[db] restore: ${result.reason}`);
+    if (result.fatal) {
+      // A stored snapshot exists and could not be restored. Starting on a seeded database would
+      // tell every existing account that it does not exist, so fail the boot and let the host
+      // retry: a restart loop is visible and recoverable, silent data loss is neither.
+      console.error('[db] refusing to serve a seeded database while a stored snapshot exists; exiting so the host retries the boot');
+      process.exit(1);
+    }
     boot();
   });
 } else {

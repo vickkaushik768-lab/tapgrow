@@ -151,8 +151,18 @@ async function purgeLegacyPublicSnapshot(): Promise<void> {
   }
 }
 
-/** Restores the stored snapshot into dbPath when it is newer than what is on disk. */
-export async function restoreDatabase(dbPath: string): Promise<{ restored: boolean; reason: string }> {
+/**
+ * Restores the stored snapshot into dbPath when it is newer than what is on disk.
+ *
+ * `fatal` means the instance must not serve: either a stored snapshot exists and could not be
+ * restored, or storage could not be reached well enough to know whether one exists. Booting on a
+ * freshly seeded database in that state would tell every existing account that it does not exist,
+ * so the process exits instead and the host retries the boot. A first boot with no stored snapshot
+ * is not fatal: there is nothing to lose, and seeding is the correct outcome.
+ */
+export async function restoreDatabase(
+  dbPath: string,
+): Promise<{ restored: boolean; reason: string; fatal?: boolean }> {
   if (!configured()) return { restored: false, reason: 'storage is not configured, starting from the local file or the seed' };
   let lastError: Error | null = null;
   for (let attempt = 1; attempt <= 3; attempt += 1) {
@@ -161,7 +171,12 @@ export async function restoreDatabase(dbPath: string): Promise<{ restored: boole
       const migrated = await migrateLegacySnapshot();
       if (migrated) console.log(`[db-sync] ${migrated}`);
       const meta = readMeta(await getObject(META_KEY));
-      if (!meta) return { restored: false, reason: 'no stored snapshot yet, starting from the seed' };
+      if (!meta) {
+        return {
+          restored: false,
+          reason: 'no stored snapshot yet, starting from the seed (first boot for this bucket)',
+        };
+      }
       const localMtime = fs.existsSync(dbPath) ? fs.statSync(dbPath).mtimeMs : 0;
       const remoteTime = new Date(meta.updatedAt).getTime();
       if (!Number.isFinite(remoteTime) || remoteTime <= localMtime) {
@@ -180,18 +195,22 @@ export async function restoreDatabase(dbPath: string): Promise<{ restored: boole
       }
       fs.renameSync(tmp, dbPath);
       await purgeLegacyPublicSnapshot();
+      // A restore that worked means the stored copy is good again, so uploads resume.
+      snapshotBlocked = false;
       return { restored: true, reason: `restored snapshot from ${meta.updatedAt} (${meta.bytes} bytes) out of ${BUCKET()}` };
     } catch (err) {
       lastError = err as Error;
       if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, 1500 * attempt));
     }
   }
-  // No restore, but a stored snapshot may still be the good copy: refuse to overwrite it with
-  // the freshly seeded database this instance would otherwise start from.
+  // A stored snapshot exists (or storage could not be reached to rule one out) and the restore did
+  // not happen. Serving a seeded database here would report every real account as missing, so the
+  // caller must fail the boot instead: a visible restart loop is recoverable, silent data loss is not.
   snapshotBlocked = true;
   return {
     restored: false,
-    reason: `restore failed after 3 attempts, uploads are paused so the stored copy is not overwritten: ${lastError?.message ?? 'unknown error'}`,
+    fatal: true,
+    reason: `a stored snapshot could not be restored after 3 attempts, so the boot is failing rather than serving a seeded database: ${lastError?.message ?? 'unknown error'}`,
   };
 }
 
@@ -212,6 +231,33 @@ function signature(dbPath: string): string {
     }
   };
   return [stamp(dbPath), stamp(`${dbPath}-wal`), stamp(`${dbPath}-shm`)].join('|');
+}
+
+/** When the current run of snapshot failures began, or null while snapshots are landing. */
+let storageDownSince: number | null = null;
+let outageReported = false;
+
+/** How long snapshots have been failing without a single success in between. */
+export function snapshotOutageMs(now: number = Date.now()): number {
+  return storageDownSince === null ? 0 : now - storageDownSince;
+}
+
+/**
+ * Whether new signups must be refused because nothing written now would survive a restart.
+ *
+ * A retry inside one process is eventual durability, not a guarantee: it dies with the instance.
+ * So past the bound, signups stop rather than accept an account that a restart would lose, while
+ * existing accounts and sessions keep working. Logged once per outage, not once per request.
+ */
+export function signupStorageUnavailable(): boolean {
+  if (snapshotOutageMs() < env.dbSyncSignupOutageMs) return false;
+  if (!outageReported) {
+    outageReported = true;
+    console.error(
+      `[db-sync] storage has not accepted a snapshot for ${Math.round(snapshotOutageMs() / 1000)}s: refusing new signups until it does. Existing accounts and sessions are unaffected.`,
+    );
+  }
+  return true;
 }
 
 /** Snapshots the database consistently, then replaces the stored copy atomically. */
@@ -245,8 +291,13 @@ export async function pushSnapshot(dbPath: string): Promise<boolean> {
       await fetch(objectUrl(previous), { method: 'DELETE', headers: headers() }).catch(() => undefined);
     }
     lastSignature = sig;
+    storageDownSince = null;
+    outageReported = false;
     return true;
   } catch (err) {
+    // Continuous failure is tracked, not just logged: past the bound, a signup we cannot store is
+    // a signup we should not accept, so the register route asks this before creating an account.
+    if (storageDownSince === null) storageDownSince = Date.now();
     console.error(`[db-sync] snapshot failed: ${(err as Error).message}`);
     return false;
   } finally {
@@ -279,9 +330,102 @@ export function pushSnapshotSoon(dbPath: string = env.databasePath): void {
   });
 }
 
-/** Runs a snapshot now, in the background. Used right after a signup or a capture. */
+/** Runs a snapshot now, in the background. Used right after a capture. */
 export function pushSnapshotNow(dbPath: string = env.databasePath): void {
   pushSnapshotSoon(dbPath);
+}
+
+/**
+ * Waits for a snapshot that includes the write which just happened.
+ *
+ * Used where the response must mean "durable". A signup answers 201 only after the snapshot
+ * holding the new account is stored: a restart between the insert and the next sync would
+ * otherwise lose the account, and the person's next sign-in would be told their password is
+ * wrong. The wait is bounded so a slow or unavailable snapshot store cannot hold up the
+ * response, and the periodic sync still retries the write.
+ */
+export async function pushSnapshotNowAndWait(
+  dbPath: string = env.databasePath,
+  timeoutMs = 8000,
+): Promise<boolean> {
+  // A snapshot already running may have started before this write, so let it finish and then
+  // take one that is guaranteed to include it.
+  if (inFlight) {
+    try {
+      await inFlight;
+    } catch {
+      /* pushSnapshot reports its own failures and never rejects */
+    }
+  }
+  const run = pushSnapshot(dbPath);
+  inFlight = run.finally(() => {
+    inFlight = null;
+    if (pending) {
+      pending = false;
+      pushSnapshotSoon(dbPath);
+    }
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const bounded = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), timeoutMs);
+  });
+  try {
+    return await Promise.race([run, bounded]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/**
+ * Keeps trying to snapshot until one lands.
+ *
+ * Used when a write must not be lost and the store did not answer in time - a signup whose account
+ * is already created and whose session already works. Because a snapshot is the whole database
+ * file, any later successful snapshot makes that write durable too, so the retry closes the gap as
+ * long as storage comes back rather than staying down. It stops the moment a snapshot succeeds, and
+ * the caller can stop it; nothing here runs forever by accident.
+ */
+export function retrySnapshotUntilStored(
+  dbPath: string = env.databasePath,
+  context: { reason: string; profileId?: string } = { reason: 'unspecified' },
+  options: { baseDelayMs?: number; maxDelayMs?: number } = {},
+): { done: Promise<boolean>; stop: () => void; attempts: () => number } {
+  const base = options.baseDelayMs ?? env.dbSyncRetryBaseMs;
+  const max = options.maxDelayMs ?? 60_000;
+  let stopped = false;
+  let attempt = 0;
+  let resolveDone: (value: boolean) => void = () => undefined;
+  const done = new Promise<boolean>((resolve) => {
+    resolveDone = resolve;
+  });
+
+  if (!configured()) {
+    resolveDone(false);
+    return { done, stop: () => undefined, attempts: () => 0 };
+  }
+
+  const label = context.profileId ? `${context.reason} ${context.profileId}` : context.reason;
+  const run = async () => {
+    let delay = base;
+    while (!stopped) {
+      attempt += 1;
+      const stored = await pushSnapshotNowAndWait(dbPath, 30_000);
+      if (stored) {
+        console.log(`[db-sync] snapshot for ${label} landed on attempt ${attempt}`);
+        resolveDone(true);
+        return;
+      }
+      if (stopped) break;
+      // Error level on purpose: until this succeeds the write exists only on this instance's disk.
+      // The account id is the useful identifier; no secret goes in the log.
+      console.error(`[db-sync] snapshot attempt ${attempt} for ${label} did not land; retrying in ${delay}ms`);
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      delay = Math.min(max, delay * 2);
+    }
+    resolveDone(false);
+  };
+  void run();
+  return { done, stop: () => { stopped = true; }, attempts: () => attempt };
 }
 
 /** Starts the periodic sync. Returns a stop function. */

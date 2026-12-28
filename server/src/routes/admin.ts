@@ -6,13 +6,14 @@ import { badRequest, conflict, notFound } from '../lib/errors';
 import { asyncHandler } from '../lib/http';
 import { nowIso, uuid } from '../lib/ids';
 import { audit } from '../lib/audit';
-import { integrationStatus } from '../env';
+import { env, integrationStatus } from '../env';
 import { refreshEntitlement, verifyPayment, rejectPayment, markPaidByAdmin, getPlan } from '../services/subscription';
 import { notify } from '../services/notifications';
 import { resolveUpiVpa } from '../services/payments/upi';
 import { customerStats, customersCsv, listCustomers, listWithdrawals, restoreCustomer } from '../services/customers';
 import { CAMPAIGN_KINDS, audienceFor, campaignPreview, createCampaign, listCampaigns, messageCostPaise, queueCampaign, queueForCampaign, renderMessage, recipientsFor, walletFor, creditWallet, setWinbackDays, winbackDays } from '../services/campaigns';
 import { suggestCopy } from '../services/copy';
+import { mintPasswordReset } from '../services/passwordReset';
 
 export function adminRouter(db: Db): Router {
   const router = Router();
@@ -213,6 +214,48 @@ export function adminRouter(db: Db): Router {
         id: u.id, email: u.email, fullName: u.full_name, role: u.role, emailVerified: Number(u.email_verified) === 1,
         businesses: Number(u.businesses), createdAt: u.created_at, lastLoginAt: u.last_login_at,
       })),
+    });
+  }));
+
+  /**
+   * Mints a password reset for an account and shows the link once.
+   *
+   * The token is stored nowhere: only its hash goes into auth_tokens, so the link exists in this
+   * response and nowhere else. It is not emailed, and the audit row records that a reset was
+   * minted, by whom and when, never the link itself.
+   */
+  router.post('/users/:userId/password-reset', asyncHandler(async (req, res) => {
+    const user = db.get('SELECT id, email, role FROM profiles WHERE id = ?', [req.params.userId]);
+    if (!user) throw notFound('User not found.');
+    const { token, expiresAt } = mintPasswordReset(db, String(user.id));
+    audit(db, {
+      actorId: req.user!.id,
+      actorEmail: req.user!.email,
+      action: 'admin.password_reset_minted',
+      entityType: 'profile',
+      entityId: String(user.id),
+      metadata: { email: user.email, expiresAt },
+    });
+    res.json({ url: `${env.appUrl}/reset-password?token=${token}`, expiresAt, email: user.email });
+  }));
+
+  /**
+   * The most recent mail that failed for this account, so an operator can still get the person in
+   * while the mail provider refuses. Read-only: nothing is resent and no row is modified.
+   */
+  router.get('/users/:userId/mail-failure', asyncHandler(async (req, res) => {
+    const user = db.get('SELECT id, email FROM profiles WHERE id = ?', [req.params.userId]);
+    if (!user) throw notFound('User not found.');
+    const row = db.get(
+      `SELECT id, subject, kind, error, created_at, body FROM email_outbox
+        WHERE lower(to_email) = lower(?) AND status = 'failed'
+        ORDER BY created_at DESC LIMIT 1`,
+      [user.email],
+    );
+    res.json({
+      failure: row
+        ? { id: row.id, kind: row.kind, subject: row.subject, error: row.error, createdAt: row.created_at, body: row.body }
+        : null,
     });
   }));
 

@@ -1,5 +1,5 @@
 import { addDays, nowIso, qrCodeValue, randomPassword, slugify, uuid } from '../lib/ids';
-import { hashPassword } from '../lib/password';
+import { hashPassword, verifyPassword } from '../lib/password';
 import type { Db } from './index';
 
 const id = () => uuid();
@@ -25,6 +25,21 @@ export function seedDemo(db: Db, opts: { adminEmail?: string; adminPassword?: st
 
   if (!existing && !suppliedAdminPassword) {
     console.log(`[seed] no ADMIN_PASSWORD was set: the admin account was created with the generated password below. Set ADMIN_PASSWORD to choose your own.\n[seed] admin password: ${adminPassword}`);
+  }
+
+  // The operator's ADMIN_PASSWORD is the source of truth, not the hash frozen at the first boot.
+  // Without this, rotating the password in the host's dashboard never took effect, and the saved
+  // credential for the admin was rejected with "Email or password is incorrect" forever.
+  if (existing && suppliedAdminPassword) {
+    const current = db.get('SELECT password_hash FROM profiles WHERE id = ?', [adminId]);
+    if (!verifyPassword(suppliedAdminPassword, current?.password_hash as string | undefined)) {
+      db.run('UPDATE profiles SET password_hash = ?, updated_at = ? WHERE id = ?', [
+        hashPassword(suppliedAdminPassword),
+        t,
+        adminId,
+      ]);
+      console.log('[seed] ADMIN_PASSWORD no longer matched the stored admin hash: the admin password now matches the configured value');
+    }
   }
 
   const demoBusinesses = [

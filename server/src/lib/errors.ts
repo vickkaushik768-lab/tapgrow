@@ -23,3 +23,5 @@ export const tooMany = (message = 'Too many requests. Please wait a moment.') =>
   new AppError(429, 'rate_limited', message);
 export const notConfigured = (message: string, details?: unknown) =>
   new AppError(503, 'not_configured', message, details);
+export const unavailable = (message: string, details?: unknown) =>
+  new AppError(503, 'unavailable', message, details);
