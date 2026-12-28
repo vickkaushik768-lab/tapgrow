@@ -88,7 +88,7 @@ export default function Home() {
           <div className="max-w-2xl">
             <p className="eyebrow text-champagne/70">What you get</p>
             <h2 className="display-2 mt-4 text-cream">Built for a shop counter, not a demo day.</h2>
-            <p className="mt-4 text-cream/60">Every business on TapGrow gets its own QR, its own page, its own dashboard and its own subscription. Never shared, never pooled.</p>
+            <p className="mt-4 text-cream/60">Every business on TapGrow gets its own QR, its own page, its own dashboard, its own customer list and its own subscription. Never shared, never pooled.</p>
           </div>
           <div className="mt-12 grid gap-px overflow-hidden rounded-2xl bg-white/10 sm:grid-cols-2 lg:grid-cols-3">
             {features.map((f) => (
@@ -146,7 +146,7 @@ export default function Home() {
             <p className="mt-4 font-display text-6xl leading-none">₹999<span className="text-base font-sans text-muted"> /month</span></p>
             <p className="mt-3 text-sm text-muted">First 7 days free. Per business.</p>
             <ul className="mt-6 space-y-2.5 text-left text-sm text-ink/75">
-              {['One permanent QR code', 'Your own landing page', 'Private dashboard and analytics', 'Your QR as a PNG, an SVG and a print-ready PDF', 'Google review, Instagram, WhatsApp, website and menu links'].map((i) => (
+              {['One permanent QR code', 'Your own landing page', 'Private dashboard and analytics', 'Your QR as a PNG, an SVG and a print-ready PDF, to print yourself', 'Google review, Instagram, WhatsApp, website and menu links', 'A discount ticket for every customer who leaves a number: one use, and it expires', 'Their name and number, kept in your dashboard with the consent they gave', 'Your customer list split by what each person allowed: WhatsApp, SMS, both or neither', 'Festival, birthday and win-back messages written for you, to send from your own WhatsApp'].map((i) => (
                 <li key={i} className="flex gap-2.5"><span className="text-champagne">✓</span>{i}</li>
               ))}
             </ul>

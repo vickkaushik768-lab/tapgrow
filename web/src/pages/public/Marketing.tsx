@@ -45,9 +45,9 @@ export function HowItWorks() {
 
 export function Features() {
   const groups = [
-    { title: 'For your customers', items: ['One page with every way to reach you', 'One tap to Google reviews, Instagram, WhatsApp and your site', 'Loads fast on a phone and a weak connection', 'No app, no login, no form to fill in'] },
-    { title: 'For you', items: ['A private dashboard for every business', 'Download the QR as PNG, SVG or print-ready PDF', 'Edit a destination without changing the QR', 'Scans and clicks counted per day and per device'] },
-    { title: 'For your records', items: ['One receipt per verified payment, with the UPI ID it was paid to', 'Billing history that never changes when the UPI ID changes', 'Card order tracked from pending to delivered', 'Support tickets kept with your business'] },
+    { title: 'For your customers', items: ['One page with every way to reach you', 'One tap to Google reviews, Instagram, WhatsApp and your site', 'Loads fast on a phone and a weak connection', 'No app, no login, no form to fill in', 'A discount ticket that works once and expires, so the offer is real'] },
+    { title: 'For you', items: ['A private dashboard for every business', 'Download the QR as PNG, SVG or print-ready PDF, to print yourself', 'Edit a destination without changing the QR', 'Scans and clicks counted per day and per device', 'The name and number of everyone who takes the ticket, with a separate consent tick for WhatsApp and SMS', 'Your list split by what each person allowed: WhatsApp, SMS, both or neither', 'Festival, birthday and win-back messages written for you, to send from your own WhatsApp'] },
+    { title: 'For your records', items: ['One receipt per verified payment, with the UPI ID it was paid to', 'Billing history that never changes when the UPI ID changes', 'Every consent kept with the exact wording the customer agreed to', 'Support tickets kept with your business'] },
     { title: 'What TapGrow refuses to do', items: ['No preselected five-star reviews', 'No filtered or incentivised reviewers', 'No invented analytics', 'No marking a payment paid from the browser'] },
   ];
   return (
@@ -78,7 +78,7 @@ export function Pricing() {
         <p className="mt-4 font-display text-6xl leading-none">{price}<span className="font-sans text-base text-muted"> /month</span></p>
         <p className="mt-3 text-sm text-muted">Per business. First 7 days free.</p>
         <ul className="mt-6 space-y-2.5 text-sm text-ink/75">
-          {['One permanent QR code per business', 'Your own landing page', 'Private dashboard and real analytics', 'Your QR as a PNG, SVG and print-ready PDF', 'Google review, Instagram, WhatsApp, website, menu links', 'Receipt for every verified payment'].map((i) => (
+          {['One permanent QR code per business', 'Your own landing page', 'Private dashboard and real analytics', 'Your QR as a PNG, SVG and print-ready PDF, to print yourself', 'Google review, Instagram, WhatsApp, website, menu links', 'A discount ticket for every customer who leaves a number: one use, and it expires', 'Their name and number, kept in your dashboard with the consent they gave', 'Your customer list split by what each person allowed: WhatsApp, SMS, both or neither', 'Festival, birthday and win-back messages written for you, to send from your own WhatsApp', 'Receipt for every verified payment'].map((i) => (
             <li key={i} className="flex gap-2.5"><span className="text-champagne">✓</span>{i}</li>
           ))}
         </ul>
