@@ -24,6 +24,7 @@ import {
 } from '../services/menu';
 import { customerStats, listCustomers, listWithdrawals } from '../services/customers';
 import { offerWording, parsePercent, readSettings } from '../services/offers';
+import { wordsFor, worldForRow } from '../../../shared/worlds';
 import { getStorage, storageStatus } from '../services/storage';
 import { resolveUpiPayeeName, resolveUpiVpa } from '../services/payments/upi';
 import { notify, notifyAdmins } from '../services/notifications';
@@ -67,7 +68,9 @@ export function businessRouter(db: Db): Router {
         websiteUrl: business.website_url, instagramUrl: business.instagram_url, facebookUrl: business.facebook_url,
         youtubeUrl: business.youtube_url, whatsappNumber: business.whatsapp_number,
         googleReviewUrl: business.google_review_url, menuUrl: business.menu_url, status: business.status,
-        coverImageUrl: business.cover_image_url, mapsUrl: business.maps_url,
+        coverImageUrl: business.cover_image_url, mapsUrl: business.maps_url, themeAccent: business.theme_accent ?? null,
+        themeWorld: business.theme_world ?? null,
+        dishCount: business.dish_count ?? null, foundedYear: business.founded_year ?? null,
         openingHours: business.opening_hours ? JSON.parse(business.opening_hours as string) : null,
         published: Number(business.published) === 1, isDemo: Number(business.is_demo) === 1,
         createdAt: business.created_at, updatedAt: business.updated_at,
@@ -85,7 +88,7 @@ export function businessRouter(db: Db): Router {
       // before this existed.
       captureOffer: {
         ...readSettings(business),
-        preview: offerWording(business.name as string, readSettings(business).percent).text,
+        preview: offerWording(business.name as string, readSettings(business).percent, wordsFor(worldForRow(business)).offer).text,
       },
       cardOrder: order
         ? {
@@ -133,7 +136,7 @@ export function businessRouter(db: Db): Router {
       name: 'name', category: 'category', description: 'description', logoUrl: 'logo_url', address: 'address',
       phone: 'phone', websiteUrl: 'website_url', instagramUrl: 'instagram_url', facebookUrl: 'facebook_url',
       youtubeUrl: 'youtube_url', whatsappNumber: 'whatsapp_number', googleReviewUrl: 'google_review_url', menuUrl: 'menu_url',
-      coverImageUrl: 'cover_image_url', mapsUrl: 'maps_url',
+      coverImageUrl: 'cover_image_url', mapsUrl: 'maps_url', themeAccent: 'theme_accent', themeWorld: 'theme_world', dishCount: 'dish_count', foundedYear: 'founded_year',
     };
     for (const [k, v] of Object.entries(input)) {
       if (map[k]) mapped[map[k]] = v;
@@ -175,7 +178,7 @@ export function businessRouter(db: Db): Router {
     res.json({
       captureOffer: {
         ...readSettings(db.get('SELECT * FROM businesses WHERE id = ?', [req.params.businessId])),
-        preview: offerWording(business.name as string, percent).text,
+        preview: offerWording(business.name as string, percent, wordsFor(worldForRow(business)).offer).text,
       },
     });
   }));

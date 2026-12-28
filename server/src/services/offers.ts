@@ -2,6 +2,7 @@ import { createHmac } from 'node:crypto';
 import type { Db, Row } from '../db';
 import { badRequest } from '../lib/errors';
 import { env } from '../env';
+import { wordsFor, worldForRow } from '../../../shared/worlds';
 
 /**
  * A capture offer: the reason someone leaves a number and a birthday.
@@ -41,13 +42,19 @@ export function parsePercent(value: unknown): number {
   return percent;
 }
 
-/** What the customer reads, built from the percent so the two can never disagree. */
-export function offerWording(businessName: string, percent: number): CaptureOffer {
+/**
+ * What the customer reads, built from the percent so the two can never disagree.
+ *
+ * The tail comes from the business's world - an order for a cafe, a visit for a salon, a membership
+ * for a gym - because the same sentence is previewed to the owner, rendered on the page and stored
+ * against the customer's consent. If those three ever differ, the consent record is a lie.
+ */
+export function offerWording(businessName: string, percent: number, tail: string): CaptureOffer {
   return {
     percent,
-    headline: `${percent}% off your next order`,
+    headline: `${percent}% ${tail}`,
     text:
-      `${businessName} gives you ${percent}% off your next order when you leave your number on this page. ` +
+      `${businessName} gives you ${percent}% ${tail} when you leave your number on this page. ` +
       'The two message boxes are optional and the discount does not depend on them.',
   };
 }
@@ -67,7 +74,8 @@ export function readOffer(business: Row | undefined | null): CaptureOffer | null
   if (Number(business.capture_offer_enabled) !== 1) return null;
   const percent = Number(business.capture_offer_percent);
   if (!Number.isInteger(percent) || percent < MIN_OFFER_PERCENT || percent > MAX_OFFER_PERCENT) return null;
-  return offerWording((business.name as string) || 'This business', percent);
+  const tail = wordsFor(worldForRow(business)).offer;
+  return offerWording((business.name as string) || 'This business', percent, tail);
 }
 
 export function readSettings(business: Row | undefined | null): OfferSettings {

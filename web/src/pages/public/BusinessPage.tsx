@@ -2,26 +2,34 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../../lib/api';
-import { Button, Field, Input, Spinner, Textarea, useToast } from '../../components/ui';
+import { Button, Spinner, useToast } from '../../components/ui';
 import { CaptureCard } from '../../components/CaptureCard';
+import { useAccent } from '../../lib/accent';
+import { worldFor, wordsFor } from '../../lib/worlds';
+import { statusAt, type DayHours } from '../../lib/hours';
+import './publicPage.css';
 
-interface Hours { day: number; open: string; close: string; closed?: boolean }
 interface Landing {
   business: {
     id: string; name: string; slug: string; category: string; categoryLabel: string;
     description: string; logoUrl?: string | null; address?: string | null; phone?: string | null; isDemo: boolean;
+    themeAccent?: string | null;
+    themeWorld?: string | null;
+    dishCount?: number | null;
+    foundedYear?: number | null;
   };
   page: { headline?: string | null; subheadline?: string | null } | null;
   destinations: { id: string; kind: string; label: string; url: string }[];
   coverImageUrl?: string | null;
   mapsUrl?: string | null;
-  openingHours?: Hours[] | null;
+  openingHours?: DayHours[] | null;
   feedbackEnabled?: boolean;
   captureOffer?: { percent: number; headline: string; note: string } | null;
   menuImages?: { id: string; url: string; width: number | null; height: number | null }[];
 }
 
-const KIND_ICON: Record<string, React.ReactNode> = {
+/** One set of strokes, so the three worlds share the same drawings at the same weight. */
+const GLYPH: Record<string, React.ReactNode> = {
   google_review: <path d="M12 3.6l2.5 5.1 5.6.8-4 3.9 1 5.5-5.1-2.7-5.1 2.7 1-5.5-4-3.9 5.6-.8z" />,
   instagram: <><rect x="3.5" y="3.5" width="17" height="17" rx="5" /><circle cx="12" cy="12" r="4" /><circle cx="17" cy="7" r="1" /></>,
   whatsapp: <><path d="M20 12a8 8 0 1 1-3.2-6.4" /><path d="M4 20l1.6-4.2A8 8 0 0 1 20 12" /><path d="M9 9.5c0 3 2.5 5.5 5.5 5.5" /></>,
@@ -30,28 +38,67 @@ const KIND_ICON: Record<string, React.ReactNode> = {
   youtube: <><rect x="2.5" y="6" width="19" height="12" rx="3.5" /><path d="M10.5 9.5l5 2.5-5 2.5z" /></>,
   menu: <><path d="M6 4.5h9.5A2.5 2.5 0 0 1 18 7v13l-6-3-6 3V6.5A2 2 0 0 1 6 4.5z" /><path d="M9 8.5h5" /></>,
   phone: <path d="M6.5 4h2.7l1.6 4-2 1.4a10 10 0 0 0 5.8 5.8l1.4-2 4 1.6v2.7A2.5 2.5 0 0 1 17.5 20C10.6 19.6 4.4 13.4 4 6.5A2.5 2.5 0 0 1 6.5 4z" />,
-  directions: <><path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11z" /><circle cx="12" cy="10" r="2.6" /></>,
+  pin: <><path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11z" /><circle cx="12" cy="10" r="2.6" /></>,
+  zoom: <><circle cx="11" cy="11" r="6.5" /><path d="M11 8.5v5M8.5 11h5M16 16l4 4" /></>,
+  share: <><circle cx="6" cy="12" r="2.4" /><circle cx="17.5" cy="6.5" r="2.4" /><circle cx="17.5" cy="17.5" r="2.4" /><path d="M8.2 10.9l7.1-3.3M8.2 13.1l7.1 3.3" /></>,
+  message: <><path d="M20 12a7.5 7.5 0 0 1-7.5 7.5H5l1.6-3.4A7.5 7.5 0 1 1 20 12z" /></>,
+  arrow: <><path d="M7 17L17 7" /><path d="M9 7h8v8" /></>,
+  chevron: <path d="M6 9l6 6 6-6" />,
 };
 
-const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-
-function nowInIndia() {
-  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date());
-  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
-  return { dayIndex: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(get('weekday')), minutes: Number(get('hour')) * 60 + Number(get('minute')) };
+function Glyph({ name }: { name: string }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      {GLYPH[name] ?? GLYPH.website}
+    </svg>
+  );
 }
 
-function openState(hours: Hours[] | null | undefined): { open: boolean | null; label: string } {
-  if (!hours || hours.length === 0) return { open: null, label: '' };
-  const { dayIndex, minutes } = nowInIndia();
-  const today = hours.find((h) => h.day === dayIndex);
-  if (!today) return { open: null, label: '' };
-  if (today.closed) return { open: false, label: 'Closed today' };
-  const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
-  const open = toMin(today.open);
-  const close = toMin(today.close);
-  const isOpen = close > open ? minutes >= open && minutes < close : minutes >= open || minutes < close;
-  return { open: isOpen, label: isOpen ? `Open now · until ${today.close}` : `Closed · opens ${today.open}` };
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+/** Monday first, the way an Indian shopkeeper writes it. */
+const DISPLAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
+
+const QUICK_KINDS = ['google_review', 'whatsapp', 'phone'];
+const QUICK_LABEL: Record<string, string> = {
+  google_review: 'Leave a review',
+  whatsapp: 'WhatsApp',
+  phone: 'Call the shop',
+};
+
+/**
+ * The clock and the countdown, in their own component so the page around them does not re-render
+ * once a second. The first render already knows the time, so nothing appears late or corrects itself.
+ */
+function StatusBoard({ hours }: { hours: DayHours[] | null | undefined }) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(new Date()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  const status = statusAt(hours, now);
+  if (!status) return null;
+  return (
+    <section className="pp-status" aria-label="Open status">
+      <div className="pp-status__row">
+        <span className="pp-status__state">
+          <span className={`pp-dot${status.open ? ' pp-dot--open' : ''}`} aria-hidden="true" />
+          <span className={`pp-status__word${status.open ? ' pp-status__word--open' : ''}`}>{status.word}</span>
+        </span>
+        <span className="pp-clock">{status.clock}</span>
+      </div>
+      <p className="pp-status__next">
+        {status.next}
+        {status.remaining ? <> <em>· in {status.remaining}</em></> : null}
+      </p>
+      <div className={`pp-bar${status.open ? '' : ' pp-bar--shut'}`}>
+        <i style={{ width: `${Math.round(status.progress * 100)}%` }} />
+      </div>
+      <div className="pp-status__times">
+        <span>{status.todayOpen || '—'}</span>
+        <span>{status.todayClose || '—'}</span>
+      </div>
+    </section>
+  );
 }
 
 /**
@@ -74,7 +121,8 @@ export function openExternally(url: string) {
   window.open(url, '_blank', 'noopener,noreferrer');
 }
 
-export default function BusinessPage({ demo = false }: { demo?: boolean }) {  const { slug } = useParams();
+export default function BusinessPage({ demo = false }: { demo?: boolean }) {
+  const { slug } = useParams();
   const [params] = useSearchParams();
   const scanId = params.get('s');
   const [data, setData] = useState<Landing | null>(null);
@@ -85,11 +133,22 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {  co
   const closeRef = React.useRef<HTMLButtonElement | null>(null);
   const restoreFocusRef = React.useRef<HTMLElement | null>(null);
   const swipeRef = React.useRef<{ x: number; y: number } | null>(null);
+  // Pinch and pan. A menu photographed at an angle has small type, and leaning in is the whole point
+  // of opening it full size. A pinch must never be read as a swipe: two fingers means zoom, one means
+  // turn the page.
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const pointers = React.useRef(new Map<number, { x: number; y: number }>());
+  const pinchRef = React.useRef<{ distance: number; zoom: number } | null>(null);
+  const panRef = React.useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
   const [showFeedback, setShowFeedback] = useState(false);
   const [feedback, setFeedback] = useState({ name: '', phone: '', rating: 0, message: '' });
   const [feedbackBusy, setFeedbackBusy] = useState(false);
   const [feedbackDone, setFeedbackDone] = useState(false);
   const [feedbackError, setFeedbackError] = useState<string | null>(null);
+  // The stats row follows the clock, but slowly: a minute is enough and a second would be a re-render
+  // of the whole page every second on the cheapest phone we care about.
+  const [, setMinuteTick] = useState(0);
   const toast = useToast();
 
   useEffect(() => {
@@ -99,13 +158,31 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {  co
       .catch((err) => setError(err instanceof ApiError ? err.message : 'This page is not available.'));
   }, [demo, slug]);
 
-  const state = useMemo(() => openState(data?.openingHours), [data?.openingHours]);
+  useEffect(() => {
+    const id = window.setInterval(() => setMinuteTick((n) => n + 1), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
   // Read here as well as below, because the viewer's effects need the count before the early return.
   const menuCount = data?.menuImages?.length ?? 0;
+  // The accent comes from the business's own photograph, and from the world until then.
+  const accent = useAccent(data?.coverImageUrl, data?.business.category, data?.business.themeAccent ?? null);
+  // A chosen world wins; an unknown or corrupt value falls back to the category's world, and a
+  // business with neither still lands somewhere sensible.
+  const chosen = data?.business.themeWorld;
+  const world = chosen && (chosen === 'cafe' || chosen === 'salon' || chosen === 'gym' || chosen === 'restaurant' || chosen === 'common')
+    ? chosen
+    : worldFor(data?.business.category);
+  const words = wordsFor(world);
 
   // While a menu photo fills the screen, the page behind it must not scroll, the keyboard must not
   // walk out of the viewer, and closing it must put the reader back on the thumbnail they opened.
   const viewerOpen = menuAt !== null;
+  useEffect(() => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+  }, [menuAt]);
+
   useEffect(() => {
     if (!viewerOpen) return;
     const previousOverflow = document.body.style.overflow;
@@ -215,59 +292,101 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {  co
   }
 
   const initials = data.business.name.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase();
-  const quick = data.destinations.filter((d) => ['google_review', 'whatsapp', 'phone'].includes(d.kind));
+  const quick = data.destinations.filter((d) => QUICK_KINDS.includes(d.kind));
   const menuImages = data.menuImages || [];
   // A photographed menu replaces the menu link; the link stays for businesses without photos.
   const rest = data.destinations.filter(
-    (d) => !['google_review', 'whatsapp', 'phone'].includes(d.kind) && !(d.kind === 'menu' && menuImages.length > 0),
+    (d) => !QUICK_KINDS.includes(d.kind) && !(d.kind === 'menu' && menuImages.length > 0),
   );
+  const address = (data.business.address || '').trim();
+  const street = address ? address.split(',')[0].trim() : '';
+  const locality = address ? address.split(',').slice(1).join(',').trim() : '';
+  const status = statusAt(data.openingHours, new Date());
+  // Only facts the page actually has: how many menu pages, when it opens, when it closes.
+  // The shop's own facts when the owner has given them, and only then the ones we know anyway.
+  const dishes = data.business.dishCount ?? null;
+  const founded = data.business.foundedYear ?? null;
+  // The page shows the sentence the server built, so the owner's preview, this page and the consent
+  // record can never disagree. The world's own words are only the fallback.
+  const offerTail = data.captureOffer
+    ? data.captureOffer.headline.replace(new RegExp(`^\\s*${data.captureOffer.percent}\\s*%\\s*`), '') || words.offer
+    : words.offer;
+  const stats = [
+    dishes ? { value: String(dishes), label: dishes === 1 ? words.itemsOne : words.items }
+      : menuImages.length > 0 ? { value: String(menuImages.length), label: menuImages.length === 1 ? words.pagesOne : words.pages } : null,
+    status
+      ? status.open && status.todayClose
+        ? { value: status.todayClose.replace(':00', ''), label: 'closes today' }
+        : status.nextAt
+          ? { value: status.nextAt.replace(':00', ''), label: status.nextWhen === 'today' ? 'opens today' : `opens ${status.nextWhen}` }
+          : null
+      : null,
+    // Only while open: once the shop is shut, "closes today" names a time that has already passed.
+    founded ? { value: String(founded), label: words.founded }
+      : status?.open && status.todayClose ? { value: status.todayClose.replace(':00', ''), label: 'closes today' } : null,
+  ].filter(Boolean).filter((stat, index, all) => all.findIndex((other) => other!.value === stat!.value && other!.label === stat!.label) === index) as { value: string; label: string }[];
 
   function step(direction: -1 | 1) {
     setMenuAt((at) => (at === null ? null : Math.min(menuImages.length - 1, Math.max(0, at + direction))));
   }
 
   return (
-    <div className="min-h-screen bg-cream">
+    <div
+      className={`pp pp--${world}`}
+      style={{
+        '--pp-accent': accent.accent,
+        '--pp-accent-soft': accent.soft,
+        '--pp-accent-ink': accent.ink,
+      } as React.CSSProperties}
+    >
       {data.business.isDemo ? (
-        <div className="bg-champagne/15 px-4 py-2.5 text-center text-xs text-[#6d5423]">
-          Sample TapGrow page · sample data · <Link to="/register" className="font-medium underline">create yours</Link>
+        <div className="pp-demo">
+          Sample TapGrow page · sample data · <Link to="/register">create yours</Link>
         </div>
       ) : null}
 
-      <div className="mx-auto w-full max-w-[560px] pb-16">
-        <div className="relative">
+      <div className="pp-shell">
+        {/* The business's own photograph, or a plate in its accent when it has none. */}
+        <header className={`pp-hero${data.coverImageUrl ? '' : ' pp-hero--plate'}`}>
           {data.coverImageUrl ? (
-            <img src={data.coverImageUrl} alt="" className="h-44 w-full object-cover" />
+            <>
+              <img src={data.coverImageUrl} alt="" fetchPriority="high" decoding="async" width={800} height={600} />
+              <span className="pp-hero__fade" aria-hidden="true" />
+            </>
           ) : (
-            <div className="h-32 w-full bg-ink" />
+            <div className="pp-hero__monogram" aria-hidden="true">{initials}</div>
           )}
-          <div className="absolute inset-0 bg-gradient-to-b from-ink/20 via-ink/40 to-ink" />
-          <div className="absolute inset-x-0 bottom-0 px-5 pb-4 text-center">
-            {data.business.logoUrl ? (
-              <img src={data.business.logoUrl} alt={`${data.business.name} logo`} className="mx-auto h-20 w-20 rounded-2xl border border-champagne/30 bg-ink object-cover shadow-lift" />
-            ) : (
-              <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-2xl border border-champagne/30 bg-charcoal font-display text-2xl text-champagne">{initials}</div>
-            )}
+          <span className="pp-hero__badge">{data.business.categoryLabel}</span>
+          <div className="pp-hero__over">
+            <h1 className="pp-name"><span className="pp-name__wrap">{data.business.name}</span></h1>
+            <div className="pp-rule">
+              <i aria-hidden="true" />
+              <span>{data.business.categoryLabel}</span>
+              <i aria-hidden="true" />
+            </div>
+            {locality ? <p className="pp-city">{locality}</p> : null}
           </div>
-        </div>
+        </header>
 
-        <div className="px-5 text-center">
-          <h1 className="mt-4 font-display text-[2rem] leading-tight">{data.business.name}</h1>
-          <p className="mt-1 text-[0.62rem] uppercase tracking-brand text-muted">{data.business.categoryLabel}</p>
-          {state.open !== null ? (
-            <p className={`mt-2 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[0.7rem] ${state.open ? 'border-success/25 bg-success/10 text-success' : 'border-hairline bg-white text-muted'}`}>
-              <span className={`h-1.5 w-1.5 rounded-full ${state.open ? 'bg-success' : 'bg-muted'}`} />
-              {state.label}
-            </p>
+        <StatusBoard hours={data.openingHours} />
+
+        <section className="pp-section pp-section--place">
+          <div className="pp-label">
+            <span className="pp-label__text"><i aria-hidden="true" />The place</span>
+          </div>
+          {data.page?.headline && data.page.headline.trim().toLowerCase() !== data.business.name.trim().toLowerCase() ? (
+            <h2 className="pp-headline">{data.page.headline}</h2>
           ) : null}
-          {data.business.description ? (
-            <p className="mx-auto mt-4 max-w-sm text-sm leading-relaxed text-ink/70">{data.business.description}</p>
-          ) : null}
-          {data.business.address ? (
-            <div className="mt-3 text-xs text-muted">
-              <p>{data.business.address}</p>
+          {data.business.description ? <p className="pp-blurb">{data.business.description}</p> : null}
+        </section>
+
+        {address || quick.length > 0 ? (
+          <section className="pp-section pp-section--find">
+            <div className="pp-label">
+              <span className="pp-label__text"><i aria-hidden="true" />Address</span>
               {data.mapsUrl ? (
                 <a
+                  className="pp-label__link"
                   href={data.mapsUrl}
                   target="_blank"
                   rel="noreferrer"
@@ -276,57 +395,76 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {  co
                     event.preventDefault();
                     openExternally(data.mapsUrl as string);
                   }}
-                  className="mt-1 inline-block underline decoration-hairline underline-offset-4"
                 >
                   Open in Google Maps
+                  <svg viewBox="0 0 24 24" aria-hidden="true" style={{ width: 14, height: 14, stroke: 'currentColor', fill: 'none', strokeWidth: 1.8 }}>
+                    {GLYPH.arrow}
+                  </svg>
                 </a>
               ) : null}
             </div>
-          ) : null}
-        </div>
+            {address ? (
+              <address className="pp-addr">
+                <span className="pp-addr__pin"><Glyph name="pin" /></span>
+                <p>
+                  <b>{data.business.name}</b>
+                  {address.split(',').map((part, i) => (
+                    <span key={i} style={{ display: 'block' }}>{part.trim()}</span>
+                  ))}
+                </p>
+              </address>
+            ) : null}
+            {quick.length > 0 ? (
+              <nav className="pp-quick" aria-label="Quick actions">
+                {quick.map((d) => (
+                  <button key={d.id} type="button" onClick={() => open(d)}>
+                    <Glyph name={d.kind} />
+                    {world === 'gym' && d.kind === 'phone' ? 'Call' : QUICK_LABEL[d.kind] ?? d.label}
+                  </button>
+                ))}
+              </nav>
+            ) : null}
+          </section>
+        ) : null}
 
-        {quick.length > 0 ? (
-          <div className="mt-6 grid grid-cols-3 gap-2 px-5">
-            {quick.map((d) => (
-              <button
-                key={d.id}
-                onClick={() => open(d)}
-                className="flex flex-col items-center gap-2 rounded-2xl border border-hairline bg-white px-2 py-3 text-[0.72rem] font-medium shadow-soft transition hover:-translate-y-0.5 hover:border-champagne/60 hover:shadow-lift"
-              >
-                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-ink text-champagne">
-                  <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
-                    {KIND_ICON[d.kind]}
-                  </svg>
-                </span>
-                {d.kind === 'google_review' ? 'Review us' : d.kind === 'whatsapp' ? 'WhatsApp' : 'Call now'}
-              </button>
-            ))}
-          </div>
+        {stats.length > 0 ? (
+          <section className="pp-section pp-section--stats">
+            <div className="pp-stats" style={{ gridTemplateColumns: `repeat(${stats.length}, 1fr)` }}>
+              {stats.map((stat) => (
+                <div className="pp-stat" key={stat.label}>
+                  <b>{stat.value}</b>
+                  <span>{stat.label}</span>
+                </div>
+              ))}
+            </div>
+          </section>
         ) : null}
 
         {menuImages.length > 0 ? (
-          <div className="mt-4 px-5">
-            <div className="rounded-2xl border border-hairline bg-white p-4 shadow-soft">
-              <div className="flex items-baseline justify-between">
-                <p className="text-sm font-medium">Menu</p>
-                <p className="text-[0.68rem] text-muted">{menuImages.length} photo{menuImages.length === 1 ? '' : 's'}</p>
-              </div>
-              <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
-                {menuImages.map((image, index) => (
+          <section className="pp-section pp-section--menu">
+            <div className="pp-label">
+              <span className="pp-label__text"><i aria-hidden="true" />{words.menu}</span>
+              <span className="pp-zoom-hint"><Glyph name="zoom" />Tap to zoom</span>
+            </div>
+            <div
+              className={`pp-thumbs${menuImages.length === 1 ? ' pp-thumbs--single' : ''}${menuImages.length > 1 ? ' pp-thumbs--pair' : ''}`}
+            >
+              {menuImages.map((image, index) => (
+                <div className="pp-menu-item" key={image.id}>
+                  <span className="pp-menu-item__tag">{words.menu} · {index + 1} / {menuImages.length}</span>
                   <button
-                    key={image.id}
                     type="button"
+                    className="pp-thumb"
                     onClick={() => setMenuAt(index)}
                     aria-label={`Open menu photo ${index + 1} of ${menuImages.length}`}
-                    className="shrink-0 overflow-hidden rounded-xl border border-hairline transition hover:-translate-y-0.5 hover:shadow-lift"
                   >
-                    <img src={image.url} alt={`Menu, page ${index + 1}`} loading="lazy" className="h-40 w-28 object-cover" />
+                    <img src={image.url} alt={`Menu, page ${index + 1}`} loading="lazy" />
+                    <span className="pp-thumb__zoom" aria-hidden="true"><Glyph name="zoom" /></span>
                   </button>
-                ))}
-              </div>
-              <p className="mt-2 text-[0.68rem] text-muted">Tap a photo to read it full size.</p>
+                </div>
+              ))}
             </div>
-          </div>
+          </section>
         ) : null}
 
         {!data.business.isDemo ? (
@@ -335,102 +473,143 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {  co
             businessName={data.business.name}
             scanId={scanId}
             offer={data.captureOffer ?? null}
+            offerLine={offerTail}
           />
         ) : null}
 
-        <div className="mt-3 space-y-2.5 px-5">
-          {rest.map((d) => (
-            <button
-              key={d.id}
-              onClick={() => open(d)}
-              className="group flex w-full items-center gap-4 rounded-2xl border border-hairline bg-white px-5 py-4 text-left shadow-soft transition hover:-translate-y-0.5 hover:border-champagne/60 hover:shadow-lift"
-            >
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sand text-ink/70 transition group-hover:bg-ink group-hover:text-champagne">
-                <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
-                  {KIND_ICON[d.kind] ?? KIND_ICON.website}
-                </svg>
-              </span>
-              <span className="flex-1 text-[0.95rem] font-medium">{d.label}</span>
-              <span className="text-muted">›</span>
-            </button>
-          ))}
-        </div>
+        {rest.length > 0 ? (
+          <section className="pp-section pp-section--social">
+            <div className="pp-label">
+              <span className="pp-label__text"><i aria-hidden="true" />Elsewhere</span>
+            </div>
+            {rest.map((d) => (
+              <button key={d.id} type="button" onClick={() => open(d)} className="pp-row">
+                <span className="pp-row__icon"><Glyph name={d.kind} /></span>
+                <span>{d.label}</span>
+                <span className="pp-chev" aria-hidden="true">›</span>
+              </button>
+            ))}
+          </section>
+        ) : null}
 
         {data.openingHours && data.openingHours.length > 0 ? (
-          <div className="mt-4 px-5">
-            <button onClick={() => setShowHours((v) => !v)} className="flex w-full items-center justify-between rounded-2xl border border-hairline bg-white px-5 py-3.5 text-sm shadow-soft">
-              <span className="font-medium">Opening hours</span>
-              <span className="text-muted">{showHours ? '−' : '+'}</span>
+          <section className="pp-section pp-section--hours">
+            <div className="pp-label">
+              <span className="pp-label__text"><i aria-hidden="true" />Hours</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowHours((v) => !v)}
+              className="pp-hours-toggle"
+              aria-expanded={showHours}
+              style={{ marginTop: 12 }}
+            >
+              <span>
+                <b>Opening hours</b>
+                <small>{status?.open ? 'Open now' : status ? status.next : 'Tap to see the week'}</small>
+              </span>
+              <i aria-hidden="true" style={{ transform: showHours ? 'rotate(180deg)' : undefined }}><Glyph name="chevron" /></i>
             </button>
             {showHours ? (
-              <div className="mt-2 animate-fade rounded-2xl border border-hairline bg-white px-5 py-3 text-sm">
-                {DAYS.map((label, i) => {
-                  const h = data.openingHours!.find((x) => x.day === i);
+              <div className="pp-hours-list">
+                {DISPLAY_ORDER.map((dayIndex) => {
+                  const day = data.openingHours!.find((h) => h.day === dayIndex);
+                  const today = new Date().getDay() === dayIndex;
                   return (
-                    <div key={label} className="flex items-center justify-between border-b border-hairline/60 py-1.5 last:border-0">
-                      <span className="text-muted">{label}</span>
-                      <span>{!h || h.closed ? 'Closed' : `${h.open} – ${h.close}`}</span>
+                    <div key={dayIndex} className={`pp-hours${today ? ' pp-hours--today' : ''}`}>
+                      <span>{DAYS[dayIndex]}</span>
+                      <span>{!day || day.closed ? 'Closed' : `${day.open} – ${day.close}`}</span>
                     </div>
                   );
                 })}
               </div>
             ) : null}
-          </div>
+          </section>
         ) : null}
 
-        <div className="mt-4 space-y-2.5 px-5">
-          <button onClick={share} className="flex w-full items-center justify-center gap-2 rounded-2xl border border-ink/15 bg-white px-5 py-3 text-sm font-medium shadow-soft transition hover:bg-sand/60">
-            Share this business
-          </button>
-          {data.feedbackEnabled ? (
-            <button onClick={() => setShowFeedback((v) => !v)} className="w-full rounded-2xl border border-hairline bg-white px-5 py-3 text-sm text-muted shadow-soft transition hover:text-ink">
-              Send private feedback to the owner
+        <section className="pp-section pp-section--pair">
+          <div className="pp-pair">
+            <button type="button" onClick={share}>
+              <Glyph name="share" />
+              Share this page
             </button>
-          ) : null}
-        </div>
+            {data.feedbackEnabled ? (
+              <button type="button" onClick={() => setShowFeedback((v) => !v)} aria-expanded={showFeedback}>
+                <Glyph name="message" />
+                Private feedback
+              </button>
+            ) : null}
+          </div>
+        </section>
 
         {showFeedback ? (
-          <div className="mt-3 animate-rise px-5">
-            <div className="rounded-2xl border border-hairline bg-white p-5 shadow-soft">
+          <section className="pp-section pp-section--feedback">
+            <div className="pp-card">
               {feedbackDone ? (
-                <div className="text-center">
-                  <p className="font-display text-xl">Thank you.</p>
-                  <p className="mt-1 text-sm text-muted">Your message goes privately to the business. It is not published and it does not affect their Google reviews.</p>
+                <div style={{ textAlign: 'center' }}>
+                  <p className="pp-headline" style={{ fontSize: 22 }}>Thank you.</p>
+                  <p className="pp-blurb">
+                    Your message goes privately to the business. It is not published and it does not affect their Google reviews.
+                  </p>
                 </div>
               ) : (
-                <form onSubmit={submitFeedback} className="space-y-3">
-                  <p className="text-sm font-medium">Private feedback</p>
-                  <p className="text-xs text-muted">This goes only to the business owner. It is not a Google review and is never published.</p>
-                  {feedbackError ? <p className="text-xs text-danger">{feedbackError}</p> : null}
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <Field label="Your name"><Input value={feedback.name} onChange={(e) => setFeedback({ ...feedback, name: e.target.value })} /></Field>
-                    <Field label="Phone (optional)"><Input value={feedback.phone} onChange={(e) => setFeedback({ ...feedback, phone: e.target.value })} /></Field>
+                <form onSubmit={submitFeedback}>
+                  <p className="pp-capture__title">Private feedback</p>
+                  <p className="pp-capture__sub" style={{ marginBottom: 4 }}>
+                    This goes only to the business owner. It is not a Google review and is never published.
+                  </p>
+                  {feedbackError ? <p className="pp-field__msg">{feedbackError}</p> : null}
+                  <div className="pp-two">
+                    <div className="pp-field">
+                      <label htmlFor="fb-name">Your name</label>
+                      <input id="fb-name" value={feedback.name} onChange={(e) => setFeedback({ ...feedback, name: e.target.value })} />
+                    </div>
+                    <div className="pp-field">
+                      <label htmlFor="fb-phone">Phone (optional)</label>
+                      <input id="fb-phone" value={feedback.phone} onChange={(e) => setFeedback({ ...feedback, phone: e.target.value })} />
+                    </div>
                   </div>
-                  <div>
-                    <p className="label">How was it?</p>
-                    <div className="flex gap-1.5">
+                  <div className="pp-field">
+                    <span className="pp-label__text" style={{ display: 'block', marginBottom: 6 }}>How was it?</span>
+                    <div style={{ display: 'flex', gap: 6 }}>
                       {[1, 2, 3, 4, 5].map((n) => (
                         <button
                           key={n}
                           type="button"
                           aria-label={`${n} star`}
                           onClick={() => setFeedback({ ...feedback, rating: n === feedback.rating ? 0 : n })}
-                          className={`h-9 w-9 rounded-lg border text-sm ${feedback.rating >= n ? 'border-champagne bg-champagne/20 text-[#8a6d2f]' : 'border-hairline text-muted'}`}
+                          className={`pp-star${feedback.rating >= n ? ' pp-star--on' : ''}`}
                         >
                           ★
                         </button>
                       ))}
                     </div>
                   </div>
-                  <Field label="Message" required>
-                    <Textarea aria-label="Your feedback" value={feedback.message} onChange={(e) => setFeedback({ ...feedback, message: e.target.value })} required placeholder="What could be better?" />
-                  </Field>
-                  <Button type="submit" loading={feedbackBusy} className="w-full">Send privately</Button>
+                  <div className="pp-field">
+                    <label htmlFor="fb-message">Message</label>
+                    <textarea
+                      id="fb-message"
+                      required
+                      rows={3}
+                      placeholder="What could be better?"
+                      value={feedback.message}
+                      onChange={(e) => setFeedback({ ...feedback, message: e.target.value })}
+                    />
+                  </div>
+                  <button type="submit" className="pp-btn" disabled={feedbackBusy}>
+                    {feedbackBusy ? <span className="pp-spinner" aria-hidden="true" /> : null}
+                    Send privately
+                  </button>
                 </form>
               )}
             </div>
-          </div>
+          </section>
         ) : null}
+
+        <footer className="pp-foot">
+          <Link to="/" style={{ textDecoration: 'none' }}><b>TAPGROW</b></Link>
+          <span>Scan · connect · grow</span>
+        </footer>
 
         {menuAt !== null && menuImages[menuAt] ? createPortal(
           <div
@@ -447,32 +626,78 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {  co
                 Close
               </button>
             </div>
+            {/* The page fills the frame: a menu a customer cannot read is a menu they did not see.
+                A portrait page fills the width and scrolls if it is taller than the screen. */}
             <div
-              className="flex flex-1 items-center justify-center overflow-auto px-2 pb-2"
-              style={{ touchAction: 'pan-y' }}
+              className={`flex flex-1 items-start justify-center ${zoom > 1 ? 'overflow-hidden' : 'overflow-y-auto overflow-x-hidden'}`}
+              style={{ touchAction: zoom > 1 ? 'none' : 'pan-y' }}
               onPointerDown={(event) => {
+                pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+                if (pointers.current.size === 2) {
+                  // Two fingers is a pinch, so any swipe that was starting is dropped.
+                  swipeRef.current = null;
+                  panRef.current = null;
+                  const [a, b] = Array.from(pointers.current.values());
+                  pinchRef.current = { distance: Math.hypot(a.x - b.x, a.y - b.y), zoom };
+                  return;
+                }
                 swipeRef.current = { x: event.clientX, y: event.clientY };
+                if (zoom > 1) panRef.current = { x: event.clientX, y: event.clientY, panX: pan.x, panY: pan.y };
+              }}
+              onPointerMove={(event) => {
+                if (pointers.current.has(event.pointerId)) {
+                  pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+                }
+                const pinch = pinchRef.current;
+                if (pinch && pointers.current.size >= 2) {
+                  const [a, b] = Array.from(pointers.current.values());
+                  const distance = Math.hypot(a.x - b.x, a.y - b.y);
+                  const next = Math.min(4, Math.max(1, (pinch.zoom * distance) / Math.max(1, pinch.distance)));
+                  setZoom(next);
+                  if (next === 1) setPan({ x: 0, y: 0 });
+                  return;
+                }
+                const panning = panRef.current;
+                if (panning && zoom > 1) {
+                  setPan({ x: panning.panX + (event.clientX - panning.x), y: panning.panY + (event.clientY - panning.y) });
+                }
               }}
               onPointerUp={(event) => {
+                pointers.current.delete(event.pointerId);
+                if (pointers.current.size < 2) pinchRef.current = null;
+                const panning = panRef.current;
+                panRef.current = null;
                 const start = swipeRef.current;
                 swipeRef.current = null;
+                if (zoom > 1 || panning) return;
                 if (!start) return;
                 const dx = event.clientX - start.x;
                 const dy = event.clientY - start.y;
                 // A thumb moving sideways is a page turn; a mostly vertical drag is a scroll.
                 if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.2) step(dx < 0 ? 1 : -1);
               }}
-              onPointerCancel={() => {
+              onPointerCancel={(event) => {
+                pointers.current.delete(event.pointerId);
+                pinchRef.current = null;
+                panRef.current = null;
                 swipeRef.current = null;
+              }}
+              onDoubleClick={() => {
+                setZoom((z) => (z > 1 ? 1 : 2));
+                setPan({ x: 0, y: 0 });
               }}
             >
               <img
                 src={menuImages[menuAt].url}
                 alt={`Menu, page ${menuAt + 1} of ${menuImages.length}`}
                 draggable={false}
-                className="max-h-full max-w-full select-none rounded-lg object-contain"
+                className="block h-auto w-full max-w-full select-none"
+                style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: 'top center' }}
               />
             </div>
+            {zoom > 1 ? (
+              <p className="pb-1 text-center text-[0.68rem] text-cream/60">Pinch or double tap to zoom out, drag to move</p>
+            ) : null}
             {menuImages.length > 1 ? (
               <p className="pb-1 text-center text-[0.68rem] text-cream/60">Swipe left or right for the next page</p>
             ) : null}
@@ -499,12 +724,6 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {  co
           </div>,
           document.body,
         ) : null}
-
-        <div className="mt-10 text-center">
-          <p className="text-[0.65rem] uppercase tracking-[0.18em] text-muted">Powered by</p>
-          <Link to="/" className="mt-2 inline-block font-display text-lg tracking-[0.14em] text-ink/70">TAPGROW</Link>
-          <p className="mt-1 text-[0.65rem] text-muted">Scan. Connect. Grow.</p>
-        </div>
       </div>
     </div>
   );

@@ -36,13 +36,15 @@ export interface CardOffer {
 }
 
 export function CaptureCard({
-  slug, businessName, scanId, offer = null,
+  slug, businessName, scanId, offer = null, offerLine = 'off your next order',
 }: {
   slug: string;
   businessName: string;
   scanId: string | null;
   /** The owner's discount for leaving a number, or null when they have it switched off. */
   offer?: CardOffer | null;
+  /** What the discount applies to, in the words this kind of business uses: an order, a visit. */
+  offerLine?: string;
 }) {
   const [policy, setPolicy] = useState<ConsentPolicy | null>(null);
   const [policyFailed, setPolicyFailed] = useState(false);
@@ -160,22 +162,18 @@ export function CaptureCard({
 
   if (mode === 'saved') {
     return (
-      <div className="mt-4 px-5">
-        <div className="rounded-2xl border border-success/25 bg-success/5 p-5">
-          <p className="font-display text-lg">Thank you.</p>
-          <p className="mt-1 text-sm text-ink/70">{savedMessage}</p>
+      <div className="pp-capture">
+        <div>
+          <p className="pp-capture__title">Thank you.</p>
+          <p className="pp-capture__sub">{savedMessage}</p>
           {savedOffer?.code ? (
-            <div className="mt-4 rounded-xl border border-dashed border-[#8a6d2f]/40 bg-white px-4 py-3 text-center">
-              <p className="text-[0.68rem] uppercase tracking-[0.14em] text-muted">
-                Your code · {savedOffer.percent}% off
-              </p>
-              <p className="mt-1 font-mono text-2xl tracking-[0.22em] text-ink">{savedOffer.code}</p>
-              <p className="mt-1 text-xs text-muted">
-                Show it at {businessName}. It is yours alone.
-              </p>
+            <div className="pp-code">
+              <p>Your code · {savedOffer.percent}% off</p>
+              <b>{savedOffer.code}</b>
+              <span>Show it at {businessName}. It is yours alone.</span>
             </div>
           ) : null}
-          <p className="mt-2 text-xs text-muted">
+          <p className="pp-fine" style={{ textAlign: 'left' }}>
             If you ticked a box, {businessName} can message you about offers. You can ask them to remove your details at any time.
           </p>
           <button
@@ -185,7 +183,8 @@ export function CaptureCard({
               setError(null);
               setMode('remove');
             }}
-            className="mt-3 text-xs font-medium text-ink/70 underline underline-offset-4"
+            className="pp-out"
+            style={{ textAlign: 'left' }}
           >
             Ask {businessName} to remove my details
           </button>
@@ -196,37 +195,39 @@ export function CaptureCard({
 
   if (mode === 'remove' || mode === 'removed') {
     return (
-      <div className="mt-4 px-5">
-        <div className="rounded-2xl border border-hairline bg-white p-5 shadow-soft">
+      <div className="pp-capture">
+        <div>
           {mode === 'removed' ? (
             <>
-              <p className="font-display text-lg">Done.</p>
-              <p className="mt-1 text-sm text-ink/70">{removedMessage}</p>
-              <p className="mt-2 text-xs text-muted">Nothing else is needed from you.</p>
+              <p className="pp-capture__title">Done.</p>
+              <p className="pp-capture__sub">{removedMessage}</p>
+              <p className="pp-fine" style={{ textAlign: 'left' }}>Nothing else is needed from you.</p>
             </>
           ) : (
             <form onSubmit={withdraw} className="space-y-3">
-              <p className="text-sm font-medium">Stop offers from {businessName}</p>
-              <p className="text-xs text-muted">
+              <p className="pp-capture__title">Stop offers from {businessName}</p>
+              <p className="pp-capture__sub">
                 {policy?.withdrawal.notice || 'This stops every offer message from this business, on every channel.'}
               </p>
               {error ? <p className="text-xs text-danger">{error}</p> : null}
-              <Field label="Mobile number" required>
-                <div className="flex items-stretch gap-2">
-                  <span className="flex items-center rounded-xl border border-hairline bg-sand px-3 text-sm text-muted">+91</span>
-                  <Input
-                    value={removePhone}
-                    onChange={(e) => setRemovePhone(e.target.value.replace(/[^\d\s]/g, ''))}
-                    inputMode="numeric"
-                    autoComplete="tel-national"
-                    required
-                    maxLength={14}
-                    placeholder="98765 43210"
-                    aria-label="Mobile number to remove"
-                  />
-                </div>
-              </Field>
-              <Button type="submit" variant="secondary" loading={busy} className="w-full">Ask to be removed</Button>
+              <div className="pp-field">
+                <label htmlFor="pp-remove">Mobile number</label>
+                <input
+                  id="pp-remove"
+                  value={removePhone}
+                  onChange={(e) => setRemovePhone(e.target.value.replace(/[^\d\s]/g, ''))}
+                  inputMode="numeric"
+                  autoComplete="tel-national"
+                  required
+                  maxLength={14}
+                  placeholder="98765 43210"
+                  aria-label="Mobile number to remove"
+                />
+              </div>
+              <button type="submit" className="pp-btn pp-btn--quiet" disabled={busy}>
+                {busy ? <span className="pp-spinner" aria-hidden="true" /> : null}
+                {busy ? 'Sending' : 'Ask to be removed'}
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -245,34 +246,41 @@ export function CaptureCard({
   }
 
   return (
-    <div className="mt-4 px-5">
-      <div className="overflow-hidden rounded-2xl border border-champagne/40 bg-white shadow-soft">
+    <div className="pp-capture-wrap">
+      <section
+        className={`pp-capture${offer ? ' pp-capture--offer' : ''}`}
+        aria-label={`Get offers from ${businessName}`}
+      >
+      <div>
         <button
           type="button"
           onClick={() => (mode === 'form' ? setMode('closed') : openForm())}
-          className="flex w-full items-center gap-3 px-5 py-4 text-left"
+          className="pp-capture__toggle"
           aria-expanded={mode === 'form'}
         >
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-champagne/20 text-[#8a6d2f]">
-            <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M20 12a8 8 0 1 1-3.2-6.4" />
-              <path d="M4 20l1.6-4.2A8 8 0 0 1 20 12" />
-              <path d="M9 9.5c0 3 2.5 5.5 5.5 5.5" />
-            </svg>
+          <span style={{ flex: 1 }}>
+            {offer ? (
+              <span className="pp-coupon__head">
+                <span className="pp-coupon__pct">
+                  {offer.percent}
+                  <span>%</span>
+                </span>
+                <span className="pp-coupon__say">
+                  {/* The big number says the percent, and the line says what it applies to in this
+                      kind of business's own words - an order, a visit, a membership. */}
+                  <b>{offerLine}</b>
+                  <p>Show your code when you come in.</p>
+                </span>
+              </span>
+            ) : null}
+            <span className="pp-capture__title">{offer ? 'Get my code' : `Get offers from ${businessName}`}</span>
+            <span className="pp-capture__sub">Leave your number. Takes ten seconds.</span>
           </span>
-          <span className="flex-1">
-            <span className="block text-[0.95rem] font-medium">
-              {offer ? offer.headline : `Get offers from ${businessName}`}
-            </span>
-            <span className="mt-0.5 block text-xs text-muted">
-              {offer ? 'New sign-ups get this. Takes ten seconds.' : 'Leave your number. Takes ten seconds.'}
-            </span>
-          </span>
-          <span className="text-muted">{mode === 'form' ? '−' : '+'}</span>
+          <span aria-hidden="true" className="pp-toggle-mark">{mode === 'form' ? '−' : '+'}</span>
         </button>
 
         {mode === 'form' ? (
-          <form onSubmit={submit} className="animate-rise border-t border-hairline px-5 pb-5 pt-4">
+          <form onSubmit={submit} className="animate-rise" style={{ marginTop: 12 }}>
             {policyFailed ? (
               <div className="text-sm text-danger">
                 <p>The consent options could not load, so nothing can be saved yet.</p>
@@ -282,9 +290,11 @@ export function CaptureCard({
               <p className="text-sm text-muted">Loading…</p>
             ) : (
               <>
-                <div className="space-y-3">
-                  <Field label="Your name" required>
-                    <Input
+                <div className="space-y-1">
+                  <div className="pp-field">
+                    <label htmlFor="pp-name">Your name</label>
+                    <input
+                      id="pp-name"
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
                       autoComplete="name"
@@ -292,79 +302,79 @@ export function CaptureCard({
                       maxLength={80}
                       placeholder="Name the business should use"
                     />
-                  </Field>
-                  <Field label="Mobile number" hint="10-digit Indian mobile number." required>
-                    <div className="flex items-stretch gap-2">
-                      <span className="flex items-center rounded-xl border border-hairline bg-sand px-3 text-sm text-muted">+91</span>
-                      <Input
-                        value={phone}
-                        onChange={(e) => setPhone(e.target.value.replace(/[^\d\s]/g, ''))}
-                        inputMode="numeric"
-                        autoComplete="tel-national"
-                        required
-                        maxLength={14}
-                        placeholder="98765 43210"
-                        aria-label="Mobile number"
-                      />
-                    </div>
-                  </Field>
-                  <div>
-                    <p className="label">Birthday (optional)</p>
-                    <div className="flex gap-2">
-                      <Select aria-label="Birth day" value={birthDay} onChange={(e) => setBirthDay(e.target.value)} className="flex-1">
+                  </div>
+                  <div className={`pp-field${error && /10-digit|mobile/i.test(error) ? ' pp-field--error' : ''}`}>
+                    <label htmlFor="pp-phone">Mobile number</label>
+                    <input
+                      id="pp-phone"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value.replace(/[^\d\s]/g, ''))}
+                      inputMode="numeric"
+                      autoComplete="tel-national"
+                      required
+                      maxLength={14}
+                      placeholder="98765 43210"
+                    />
+                  </div>
+                  <div className="pp-field">
+                    <label htmlFor="pp-day">Birthday (optional)</label>
+                    <div className="pp-two">
+                      <select id="pp-day" aria-label="Birth day" value={birthDay} onChange={(e) => setBirthDay(e.target.value)}>
                         <option value="">Day</option>
                         {DAYS.map((d) => (
                           <option key={d} value={d}>{d}</option>
                         ))}
-                      </Select>
-                      <Select aria-label="Birth month" value={birthMonth} onChange={(e) => setBirthMonth(e.target.value)} className="flex-[2]">
+                      </select>
+                      <select aria-label="Birth month" value={birthMonth} onChange={(e) => setBirthMonth(e.target.value)}>
                         <option value="">Month</option>
                         {MONTHS.map((m, i) => (
                           <option key={m} value={i + 1}>{m}</option>
                         ))}
-                      </Select>
+                      </select>
                     </div>
-                    <p className="mt-1 text-xs text-muted">Day and month only. No year, so no age.</p>
+                    <p className="pp-field__msg" style={{ color: 'var(--pp-muted)' }}>Day and month only. No year, so no age.</p>
                   </div>
                 </div>
 
-                {offer ? (
-                  <p className="mt-4 rounded-xl border border-champagne/50 bg-champagne/10 px-4 py-3 text-xs text-ink/75">
-                    {offer.note}
-                  </p>
-                ) : null}
+                {policy.channels.map((channel) => (
+                  <label
+                    key={channel.channel}
+                    className={`pp-check${consent[channel.channel] ? ' pp-check--on' : ''}${busy ? ' pp-check--off' : ''}`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={consent[channel.channel]}
+                      disabled={busy}
+                      onChange={(e) => setConsent((c) => ({ ...c, [channel.channel]: e.target.checked }))}
+                    />
+                    <i aria-hidden="true" />
+                    <span>{channel.text}</span>
+                  </label>
+                ))}
+                <p className="pp-fine" style={{ textAlign: 'left' }}>{policy.notice}</p>
+                {offer ? <p className="pp-fine" style={{ textAlign: 'left', marginTop: 6 }}>{offer.note}</p> : null}
 
-                <div className="mt-5 rounded-xl border border-hairline bg-cream/60 p-4">
-                  <p className="text-xs font-medium uppercase tracking-[0.12em] text-muted">Messages</p>
-                  <div className="mt-3 space-y-3">
-                    {policy.channels.map((channel) => (
-                      <Checkbox
-                        key={channel.channel}
-                        checked={consent[channel.channel]}
-                        onChange={(v) => setConsent((c) => ({ ...c, [channel.channel]: v }))}
-                        label={channel.text}
-                      />
-                    ))}
-                  </div>
-                  <p className="mt-3 text-xs text-muted">{policy.notice}</p>
-                </div>
-
-                {error ? <p className="mt-3 text-xs text-danger">{error}</p> : null}
-                <Button type="submit" loading={busy} className="mt-4 w-full">Save my details</Button>
-                <p className="mt-2 text-center text-[0.68rem] text-muted">Saved for {businessName} only.</p>
+                {error ? <p className="pp-field__msg" role="alert">{error}</p> : null}
+                <button type="submit" className="pp-btn" disabled={busy}>
+                  {busy ? <span className="pp-spinner" aria-hidden="true" /> : null}
+                  {busy ? 'Saving' : offer ? 'Get my code' : 'Save my details'}
+                </button>
+                <p className="pp-fine">Saved for {businessName} only.</p>
               </>
             )}
           </form>
         ) : null}
       </div>
+      </section>
 
+      {/* The way out is its own line on the page, not part of the form. */}
       <button
         type="button"
         onClick={() => {
           setError(null);
           setMode('remove');
         }}
-        className="mt-2 w-full text-center text-[0.68rem] text-muted underline underline-offset-4"
+        className="pp-out"
       >
         Already on this list and want out? Ask to be removed
       </button>

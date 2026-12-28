@@ -257,7 +257,7 @@ describe('the offer is frozen into the evidence', () => {
 
     const row = customerRow(id);
     const evidence = consentRows(row.id).find((c) => c.channel === 'whatsapp')!;
-    const wording = offerWording(name, 25);
+    const wording = offerWording(name, 25, 'off your next order');
     expect(evidence.offer_text).toBe(wording.text);
     expect(evidence.offer_percent).toBe(25);
     // The hash covers the offer, so the wording cannot be swapped later and still verify.
@@ -280,7 +280,7 @@ describe('the offer is frozen into the evidence', () => {
 
     const earlyEvidence = consentRows(early.id)[0];
     expect(earlyEvidence.offer_percent).toBe(25);
-    expect(earlyEvidence.offer_text).toBe(offerWording(name, 25).text);
+    expect(earlyEvidence.offer_text).toBe(offerWording(name, 25, 'off your next order').text);
   });
 
   it('keeps the earlier percent and code even after the owner switches the offer off', async () => {

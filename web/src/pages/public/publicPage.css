@@ -1,0 +1,821 @@
+/**
+ * The public page: one page, three worlds.
+ *
+ * The category picks a world - cafe, salon or gym - and the world is not a paint job. Each one has its
+ * own ground, its own type, its own corners and its own rhythm: the cafe is amber on dark wood with
+ * bracketed display type, the salon is rose on pale marble with thin type and air, the gym is black
+ * with hard red edges and numbered sections. The business's own photograph is the hero in all three,
+ * and the owner's own colour replaces the world's accent wherever it is set.
+ *
+ * Everything is tokens plus a handful of structural overrides, so the viewer, the pinch, the capture
+ * form and the hours accordion are the same elements in every world. No canvas, no animation loop, no
+ * backdrop-filter: a phone on 3G should not pay frames for a look.
+ */
+
+/* The page's own faces, subset to Latin, digits, the rupee sign, the dashes and the apostrophes.
+   Separate woff2 files rather than base64, so the browser can cache them and paint without them. */
+@font-face {
+  font-family: 'Unbounded';
+  src: url('/fonts/unbounded-700.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Space Grotesk';
+  src: url('/fonts/space-grotesk-300.woff2') format('woff2');
+  font-weight: 300;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Space Grotesk';
+  src: url('/fonts/space-grotesk-400.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Space Grotesk';
+  src: url('/fonts/space-grotesk-600.woff2') format('woff2');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* ---------------------------------------------------------------- the world's tokens */
+.pp {
+  --pp-accent: #f2a33a;
+  --pp-accent-soft: #3a2a18;
+  --pp-accent-ink: #16120f;
+  --pp-ok: #8bd79c;
+  --pp-alert: #e0673f;
+  --pp-display: 'Unbounded', 'Space Grotesk', system-ui, sans-serif;
+  --pp-body: 'Space Grotesk', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --pp-label: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --pp-radius: 16px;
+  --pp-radius-lg: 24px;
+  --pp-hero-radius: 0 0 28px 28px;
+  --pp-name-size: 40px;
+  --pp-name-weight: 700;
+  --pp-name-spacing: -0.01em;
+  --pp-name-transform: uppercase;
+  --pp-label-size: 11px;
+  --pp-label-spacing: 0.22em;
+  --pp-gap: 22px;
+  --pp-card-shadow: none;
+  --pp-card-border: 1px solid var(--pp-line);
+  --pp-bar-radius: 999px;
+  background: var(--pp-bg);
+  color: var(--pp-ink);
+  font-family: var(--pp-body);
+  font-size: 15px;
+  line-height: 1.5;
+  min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+}
+
+/* The cafe: his build. Warm charcoal, saffron, cream ink, bracketed display type. */
+.pp--cafe {
+  --pp-bg: #16120f;
+  --pp-bg2: #1e1814;
+  --pp-surface: #241d18;
+  --pp-raised: #32281f;
+  --pp-ink: #f4ebdd;
+  --pp-ink2: #cbbcaa;
+  --pp-muted: #ab9c8a;
+  --pp-line: rgba(244, 235, 221, 0.12);
+  color-scheme: dark;
+}
+
+/* The salon: rose and mauve on pale marble, thin type, more air. A different building. */
+.pp--salon {
+  --pp-bg: #faf5f4;
+  --pp-bg2: #f4eae9;
+  --pp-surface: #ffffff;
+  --pp-raised: #fdf8f8;
+  --pp-ink: #2b2026;
+  --pp-ink2: #5c4a53;
+  --pp-muted: #8a737d;
+  --pp-line: #ecdfe1;
+  --pp-ok: #3f7d5b;
+  --pp-alert: #b03a5b;
+  --pp-display: 'Space Grotesk', system-ui, sans-serif;
+  --pp-name-size: 36px;
+  --pp-name-weight: 300;
+  --pp-name-spacing: 0.005em;
+  --pp-name-transform: none;
+  --pp-label-size: 10px;
+  --pp-label-spacing: 0.3em;
+  --pp-radius: 18px;
+  --pp-radius-lg: 22px;
+  --pp-hero-radius: 22px;
+  --pp-gap: 30px;
+  --pp-card-shadow: 0 18px 40px -30px rgba(64, 40, 50, 0.45);
+  color-scheme: light;
+}
+
+/* The gym: black and hot red, hard edges, condensed uppercase, colder ground. */
+.pp--gym {
+  --pp-bg: #0a0a0a;
+  --pp-bg2: #121212;
+  --pp-surface: #131313;
+  --pp-raised: #1b1b1b;
+  --pp-ink: #f2f2f2;
+  --pp-ink2: #c9c9c9;
+  --pp-muted: #8f8f8f;
+  --pp-line: #2b2b2b;
+  --pp-ok: #43d17a;
+  --pp-alert: #ff3b30;
+  --pp-display: 'Unbounded', 'Space Grotesk', system-ui, sans-serif;
+  --pp-name-size: 42px;
+  --pp-name-weight: 700;
+  --pp-name-spacing: -0.03em;
+  --pp-label-size: 11px;
+  --pp-label-spacing: 0.18em;
+  --pp-radius: 0px;
+  --pp-radius-lg: 0px;
+  --pp-hero-radius: 0px;
+  --pp-gap: 18px;
+  --pp-bar-radius: 0px;
+  color-scheme: dark;
+}
+
+/* ---------------------------------------------------------------- grounds */
+/* The cafe carries a faint QR-matrix grid, the way his page did. */
+.pp--cafe {
+  background-image:
+    linear-gradient(rgba(244, 235, 221, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(244, 235, 221, 0.045) 1px, transparent 1px);
+  background-size: 28px 28px;
+  background-color: var(--pp-bg);
+}
+/* The salon is marble: two soft veils over a pale ground, painted once, no blur. */
+.pp--salon {
+  background-color: var(--pp-bg);
+  background-image:
+    radial-gradient(120% 60% at 100% 0%, rgba(226, 194, 204, 0.55), transparent 60%),
+    radial-gradient(90% 50% at 0% 30%, rgba(232, 219, 224, 0.7), transparent 65%),
+    radial-gradient(80% 40% at 60% 100%, rgba(214, 196, 214, 0.4), transparent 70%);
+  background-repeat: no-repeat;
+}
+/* The gym is a hard ground with a cold light from the top left. */
+.pp--gym {
+  background-color: var(--pp-bg);
+  background-image: linear-gradient(160deg, #1a1112 0%, #0a0a0a 42%, #0a0a0a 100%);
+  background-repeat: no-repeat;
+}
+
+.pp-shell { max-width: 520px; margin: 0 auto; padding: 0 0 8px; }
+.pp--salon .pp-shell { max-width: 560px; padding: 14px 14px 8px; }
+.pp--gym .pp-shell { max-width: 520px; }
+
+.pp-demo {
+  padding: 9px 16px; text-align: center; font-size: 12px;
+  background: color-mix(in srgb, var(--pp-accent) 16%, transparent);
+  color: var(--pp-ink);
+}
+.pp-demo a { color: inherit; font-weight: 600; }
+
+/* ---------------------------------------------------------------- hero */
+.pp-hero {
+  position: relative; overflow: hidden; background: var(--pp-bg2);
+  border-radius: var(--pp-hero-radius);
+  height: 58svh; max-height: 600px; min-height: 380px;
+}
+/* Absolute fill: the photograph covers the card at every width, whatever its own proportions are. */
+.pp-hero img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
+/* A gradient, not a scrim over the whole picture: the business's own caption stays legible where it
+   is and the name sits in the fade at the foot. */
+.pp-hero__fade {
+  position: absolute; inset: 0;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--pp-bg) 26%, transparent) 0%,
+    transparent 24%,
+    color-mix(in srgb, var(--pp-bg) 18%, transparent) 40%,
+    color-mix(in srgb, var(--pp-bg) 62%, transparent) 58%,
+    color-mix(in srgb, var(--pp-bg) 90%, transparent) 74%,
+    color-mix(in srgb, var(--pp-bg) 99%, transparent) 90%
+  );
+}
+.pp-hero__over { position: absolute; inset: auto 0 0 0; padding: 56px 20px 22px; }
+.pp--salon .pp-hero { height: 46svh; min-height: 320px; margin-top: 6px; }
+.pp--salon .pp-hero__fade {
+  background: linear-gradient(to bottom, transparent 40%, rgba(250, 245, 244, 0.35) 68%, rgba(250, 245, 244, 0.96) 100%);
+}
+.pp--salon .pp-hero__over { padding: 40px 18px 18px; text-align: center; }
+.pp--gym .pp-hero { height: 52svh; min-height: 340px; }
+.pp--gym .pp-hero__fade {
+  background: linear-gradient(to bottom, rgba(10, 10, 10, 0.25) 0%, transparent 26%, rgba(10, 10, 10, 0.55) 55%, rgba(10, 10, 10, 0.92) 78%, #0a0a0a 94%);
+}
+
+/* The name, bracketed in the cafe, plain in the salon, underlined in the gym. */
+.pp-name { margin: 6px 0 0; font-family: var(--pp-display); font-weight: var(--pp-name-weight); font-size: var(--pp-name-size); line-height: 0.98; letter-spacing: var(--pp-name-spacing); text-transform: var(--pp-name-transform); color: var(--pp-ink); }
+.pp-name__wrap { position: relative; display: inline-block; padding: 8px 12px; }
+.pp-name__wrap::before, .pp-name__wrap::after {
+  content: ""; position: absolute; width: 16px; height: 16px; pointer-events: none;
+  border-color: color-mix(in srgb, var(--pp-accent) 70%, transparent); border-style: solid; border-width: 0;
+}
+.pp-name__wrap::before { top: 0; left: 0; border-left-width: 1px; border-top-width: 1px; }
+.pp-name__wrap::after { bottom: 0; right: 0; border-right-width: 1px; border-bottom-width: 1px; }
+.pp--salon .pp-name__wrap { padding: 0; }
+.pp--salon .pp-name__wrap::before, .pp--salon .pp-name__wrap::after { content: none; }
+.pp--gym .pp-name__wrap { padding: 0 0 6px; }
+.pp--gym .pp-name__wrap::before { top: auto; bottom: 0; left: 0; width: 54px; height: 3px; background: var(--pp-accent); border: 0; }
+.pp--gym .pp-name__wrap::after { content: none; }
+
+.pp-kicker {
+  margin: 0; font-family: var(--pp-label); font-size: var(--pp-label-size);
+  letter-spacing: var(--pp-label-spacing); text-transform: uppercase; color: var(--pp-muted);
+}
+.pp--salon .pp-kicker { color: var(--pp-ink2); }
+
+.pp-rule { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.pp-rule i { height: 1px; width: 28px; background: var(--pp-accent); flex: none; }
+.pp-rule span { font-size: 12px; letter-spacing: 0.3em; text-transform: uppercase; color: var(--pp-accent); }
+.pp--salon .pp-rule { justify-content: center; }
+.pp--salon .pp-rule span { letter-spacing: 0.34em; font-size: 11px; color: var(--pp-ink2); }
+.pp--gym .pp-rule i { width: 12px; height: 3px; }
+.pp--gym .pp-rule span { font-weight: 600; letter-spacing: 0.24em; }
+
+.pp-city { margin: 8px 0 0; font-family: var(--pp-label); font-size: 13px; color: var(--pp-ink2); }
+.pp--salon .pp-city { text-align: center; font-family: var(--pp-body); letter-spacing: 0.08em; }
+.pp--gym .pp-city { text-transform: uppercase; letter-spacing: 0.1em; font-size: 12px; }
+
+/* No photograph is a normal case: a deliberate plate in the accent, flat, never a blur. */
+.pp-hero--plate { display: grid; place-items: center; background: var(--pp-accent); }
+.pp-hero--plate::before { content: ""; position: absolute; inset: 16px; border: 1px solid color-mix(in srgb, #fff 28%, transparent); border-radius: calc(var(--pp-radius-lg) - 6px); }
+.pp-hero--plate .pp-hero__fade { display: none; }
+.pp-hero__monogram { position: relative; z-index: 1; font-family: var(--pp-display); font-size: 72px; letter-spacing: 0.12em; color: #fff; }
+.pp-hero__badge {
+  position: absolute; top: 14px; left: 14px; z-index: 2;
+  padding: 5px 10px; font-family: var(--pp-label); font-size: 10px; letter-spacing: 0.18em;
+  text-transform: uppercase; color: var(--pp-ink);
+  background: color-mix(in srgb, var(--pp-bg) 72%, transparent);
+  border: 1px solid var(--pp-line); border-radius: var(--pp-bar-radius);
+}
+.pp--salon .pp-hero__badge { left: auto; right: 14px; background: rgba(255, 255, 255, 0.86); color: var(--pp-ink2); }
+.pp--gym .pp-hero__badge { background: var(--pp-accent); color: var(--pp-accent-ink); border-color: transparent; font-weight: 600; }
+
+/* ---------------------------------------------------------------- the status board */
+.pp-status {
+  margin: 16px 20px 0; padding: 16px;
+  background: color-mix(in srgb, var(--pp-surface) 88%, transparent);
+  border: var(--pp-card-border); border-radius: var(--pp-radius); box-shadow: var(--pp-card-shadow);
+}
+.pp--gym .pp-status { border-width: 2px; border-color: #2b2b2b; background: #111; }
+.pp--salon .pp-status { background: rgba(255, 255, 255, 0.92); }
+.pp-status__row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.pp-status__state { display: flex; align-items: center; gap: 10px; }
+.pp-dot { width: 11px; height: 11px; border-radius: 50%; background: var(--pp-alert); flex: none; }
+.pp-dot--open { background: var(--pp-ok); }
+.pp-status__word { font-family: var(--pp-display); font-size: 13px; font-weight: 600; letter-spacing: 0.14em; color: var(--pp-alert); text-transform: uppercase; }
+.pp--gym .pp-status__word { letter-spacing: 0.16em; }
+.pp-status__word--open { color: var(--pp-ok); }
+.pp-clock { font-family: var(--pp-label); font-size: 13px; color: var(--pp-muted); font-variant-numeric: tabular-nums; }
+.pp-status__next { margin: 12px 0 0; font-size: 16.5px; line-height: 1.35; color: var(--pp-ink2); }
+.pp-status__next b { color: var(--pp-ink); font-weight: 600; }
+.pp-status__next em { font-style: normal; color: var(--pp-muted); }
+.pp-bar { margin-top: 12px; height: 4px; border-radius: var(--pp-bar-radius); background: color-mix(in srgb, var(--pp-ink) 12%, transparent); overflow: hidden; }
+.pp-bar i { display: block; height: 100%; background: var(--pp-accent); }
+.pp-bar--shut i { background: color-mix(in srgb, var(--pp-ink) 22%, transparent); }
+.pp-status__times { display: flex; justify-content: space-between; margin-top: 7px; font-family: var(--pp-label); font-size: 11px; letter-spacing: 0.08em; color: var(--pp-muted); font-variant-numeric: tabular-nums; }
+
+/* ---------------------------------------------------------------- sections */
+.pp-section { padding: 0 20px; margin-top: var(--pp-gap); }
+.pp--salon .pp-section { padding: 0 18px; }
+.pp-label { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.pp-label__text { display: flex; align-items: center; gap: 8px; font-family: var(--pp-label); font-size: var(--pp-label-size); letter-spacing: var(--pp-label-spacing); text-transform: uppercase; color: var(--pp-muted); }
+.pp-label__text i { width: 6px; height: 6px; background: var(--pp-accent); display: inline-block; flex: none; }
+.pp--salon .pp-label__text i { width: 14px; height: 1px; background: var(--pp-line); }
+.pp--gym .pp-label__text i { display: none; }
+.pp--gym .pp-label { counter-increment: ppsec; border-bottom: 1px solid var(--pp-line); padding-bottom: 8px; }
+.pp--gym .pp-label__text::before { content: counter(ppsec, decimal-leading-zero) " / "; color: var(--pp-accent); font-weight: 600; }
+.pp--gym .pp-shell { counter-reset: ppsec; }
+.pp-label__link { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 500; color: var(--pp-accent); text-decoration: none; }
+.pp--salon .pp-label__link { font-weight: 400; }
+
+.pp-headline { margin: 10px 0 0; font-family: var(--pp-display); font-weight: var(--pp-name-weight); font-size: 30px; line-height: 1.05; letter-spacing: -0.015em; color: var(--pp-ink); }
+.pp--salon .pp-headline { font-size: 32px; font-weight: 300; letter-spacing: 0; }
+.pp--gym .pp-headline { text-transform: uppercase; font-size: 30px; letter-spacing: -0.02em; }
+.pp-blurb { margin: 10px 0 0; font-size: 15px; line-height: 1.55; color: var(--pp-ink2); }
+.pp--salon .pp-blurb { font-size: 15.5px; line-height: 1.65; }
+
+/* ---------------------------------------------------------------- cards */
+.pp-card {
+  background: var(--pp-surface); border: var(--pp-card-border); border-radius: var(--pp-radius);
+  padding: 16px; margin-top: 12px; box-shadow: var(--pp-card-shadow);
+}
+.pp--salon .pp-card { background: rgba(255, 255, 255, 0.94); }
+.pp--gym .pp-card { border-width: 2px; }
+
+/* address */
+.pp-addr { margin: 12px 0 0; display: flex; gap: 12px; align-items: flex-start; font-style: normal; }
+.pp-addr__pin { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: 50%; border: 1px solid var(--pp-line); color: var(--pp-accent); }
+.pp-addr__pin svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.7; }
+.pp-addr p { margin: 0; font-size: 15px; line-height: 1.45; color: var(--pp-ink2); }
+.pp-addr b { display: block; font-weight: 600; color: var(--pp-ink); }
+
+/* the three quick actions */
+.pp-quick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+.pp-quick button {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  min-height: 68px; padding: 10px 6px; cursor: pointer;
+  font: inherit; font-size: 12px; line-height: 1.25; font-weight: 500;
+  color: var(--pp-ink); background: color-mix(in srgb, var(--pp-ink) 4%, transparent);
+  border: 1px solid var(--pp-line); border-radius: var(--pp-bar-radius);
+}
+.pp-quick button svg { width: 18px; height: 18px; stroke: var(--pp-accent); fill: none; stroke-width: 1.7; }
+.pp-quick button:active { transform: scale(0.985); }
+.pp--salon .pp-quick button { background: #fff; border-color: var(--pp-line); }
+.pp--gym .pp-quick button { border-radius: 0; border-width: 2px; text-transform: uppercase; letter-spacing: 0.08em; font-size: 11px; font-weight: 600; }
+
+/* stats: only facts the page actually has */
+.pp-stats { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 12px; border: var(--pp-card-border); border-radius: var(--pp-radius); overflow: hidden; }
+.pp-stat { padding: 14px 10px; text-align: center; background: color-mix(in srgb, var(--pp-surface) 80%, transparent); }
+.pp-stat + .pp-stat { border-left: 1px solid var(--pp-line); }
+.pp-stat b { display: block; font-family: var(--pp-display); font-size: 20px; font-weight: 700; color: var(--pp-ink); letter-spacing: -0.01em; }
+.pp-stat span { display: block; margin-top: 4px; font-family: var(--pp-label); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--pp-muted); line-height: 1.3; }
+.pp--salon .pp-stats { border: 0; border-top: 1px solid var(--pp-line); border-bottom: 1px solid var(--pp-line); border-radius: 0; }
+.pp--salon .pp-stat { background: transparent; padding: 16px 8px; }
+.pp--salon .pp-stat b { font-family: var(--pp-body); font-weight: 400; font-size: 22px; }
+.pp--salon .pp-stat span { letter-spacing: 0.2em; }
+.pp--gym .pp-stat b { font-size: 22px; text-transform: uppercase; }
+.pp--gym .pp-stat + .pp-stat { border-left: 2px solid var(--pp-accent); }
+
+/* ---------------------------------------------------------------- menu */
+.pp-zoom-hint { display: inline-flex; align-items: center; gap: 4px; font-family: var(--pp-label); font-size: 11px; letter-spacing: 0.08em; color: var(--pp-muted); }
+.pp-zoom-hint svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 1.8; }
+.pp-thumbs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; align-items: stretch; }
+.pp-thumbs--single { grid-template-columns: 1fr; }
+.pp--salon .pp-thumbs { grid-template-columns: 1fr; gap: 12px; }
+.pp--gym .pp-thumbs { gap: 8px; }
+.pp-thumb {
+  position: relative; padding: 0; overflow: hidden; cursor: pointer; align-self: start;
+  background: var(--pp-surface); border: 1px solid var(--pp-line); border-radius: var(--pp-radius);
+}
+.pp-thumb img { display: block; width: 100%; height: auto; }
+/* A pair is sized from the taller page so the two tiles still read as a pair. */
+.pp-thumbs--pair .pp-thumb { align-self: stretch; }
+.pp-thumbs--pair .pp-thumb img { height: 100%; object-fit: contain; object-position: top center; }
+.pp-thumb__tag {
+  position: absolute; top: 10px; left: 10px; padding: 4px 8px;
+  font-family: var(--pp-label); font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase;
+  color: var(--pp-ink); background: color-mix(in srgb, var(--pp-bg) 74%, transparent);
+  border-radius: var(--pp-bar-radius);
+}
+.pp-thumb__zoom {
+  position: absolute; right: 10px; bottom: 10px; display: grid; place-items: center;
+  width: 32px; height: 32px; border-radius: 50%; background: var(--pp-ink); color: var(--pp-bg);
+}
+.pp-thumb__zoom svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.9; }
+.pp--salon .pp-thumb__zoom { background: var(--pp-accent); color: #fff; }
+.pp--gym .pp-thumb__zoom { border-radius: 0; background: var(--pp-accent); color: var(--pp-accent-ink); }
+.pp--gym .pp-thumb__tag { border-radius: 0; background: #000; border: 1px solid var(--pp-line); }
+.pp-hint { margin-top: 8px; font-size: 11.5px; color: var(--pp-muted); }
+
+/* ---------------------------------------------------------------- hours */
+.pp-hours-toggle {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%;
+  padding: 14px 16px; cursor: pointer; text-align: left; font: inherit;
+  background: color-mix(in srgb, var(--pp-surface) 80%, transparent);
+  border: var(--pp-card-border); border-radius: var(--pp-radius);
+}
+.pp-hours-toggle:focus-visible { outline: 3px solid color-mix(in srgb, var(--pp-accent) 40%, transparent); outline-offset: 2px; }
+.pp-hours-toggle b { display: block; font-size: 15px; font-weight: 500; color: var(--pp-ink); }
+.pp-hours-toggle span small { display: block; margin-top: 2px; font-family: var(--pp-label); font-size: 11px; letter-spacing: 0.08em; color: var(--pp-muted); font-variant-numeric: tabular-nums; }
+.pp-hours-toggle i {
+  display: grid; place-items: center; width: 34px; height: 34px; flex: none;
+  border: 1px solid var(--pp-line); border-radius: 50%; color: var(--pp-accent); font-style: normal;
+}
+.pp-hours-list { margin-top: 8px; padding: 4px 14px; border: var(--pp-card-border); border-radius: var(--pp-radius); background: color-mix(in srgb, var(--pp-surface) 70%, transparent); }
+.pp-hours { display: flex; justify-content: space-between; padding: 10px 0; font-size: 14px; color: var(--pp-ink2); border-top: 1px solid var(--pp-line); }
+.pp-hours:first-child { border-top: 0; }
+.pp-hours--today { color: var(--pp-ink); font-weight: 600; }
+.pp-hours span:last-child { font-family: var(--pp-label); font-size: 13px; font-variant-numeric: tabular-nums; }
+
+/* ---------------------------------------------------------------- rows and quiet actions */
+.pp-row {
+  display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px 16px; margin-top: 10px;
+  font: inherit; font-size: 14px; font-weight: 500; color: var(--pp-ink); text-align: left; cursor: pointer;
+  background: color-mix(in srgb, var(--pp-surface) 80%, transparent);
+  border: var(--pp-card-border); border-radius: var(--pp-radius);
+}
+.pp-row__icon { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 50%; border: 1px solid var(--pp-line); }
+.pp-row__icon svg { width: 17px; height: 17px; stroke: var(--pp-accent); fill: none; stroke-width: 1.7; }
+.pp-row span.pp-chev { margin-left: auto; color: var(--pp-muted); }
+.pp--gym .pp-row { border-radius: 0; border-width: 2px; }
+
+.pp-pair { display: flex; gap: 10px; margin-top: 12px; }
+.pp-pair button {
+  flex: 1; min-height: 50px; cursor: pointer; font: inherit; font-size: 13.5px; font-weight: 500;
+  color: var(--pp-ink); background: color-mix(in srgb, var(--pp-ink) 4%, transparent);
+  border: 1px solid var(--pp-line); border-radius: var(--pp-bar-radius);
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+}
+.pp-pair button svg { width: 17px; height: 17px; stroke: var(--pp-accent); fill: none; stroke-width: 1.7; }
+.pp-pair button:last-child { background: var(--pp-ink); color: var(--pp-bg); border-color: transparent; }
+.pp-pair button:last-child svg { stroke: var(--pp-bg); }
+.pp--gym .pp-pair button { border-radius: 0; border-width: 2px; text-transform: uppercase; letter-spacing: 0.08em; font-size: 12px; font-weight: 600; }
+
+.pp-out { display: block; text-align: center; margin-top: 12px; font-size: 12.5px; color: var(--pp-muted); text-decoration: underline; text-underline-offset: 4px; }
+.pp-out--accent { color: var(--pp-accent); }
+
+.pp-foot { padding: 26px 0 34px; text-align: center; }
+.pp-foot b { font-family: var(--pp-display); font-size: 16px; letter-spacing: 0.3em; color: var(--pp-ink); font-weight: 700; }
+.pp-foot span { display: block; margin-top: 6px; font-family: var(--pp-label); font-size: 9px; letter-spacing: 0.26em; text-transform: uppercase; color: var(--pp-muted); }
+
+/* ---------------------------------------------------------------- the capture card */
+.pp-capture {
+  margin: 12px 20px 0; padding: 16px; border-radius: var(--pp-radius-lg);
+  background: var(--pp-surface); border: var(--pp-card-border); box-shadow: var(--pp-card-shadow);
+}
+.pp--salon .pp-capture { background: rgba(255, 255, 255, 0.95); }
+.pp--gym .pp-capture { border-width: 2px; }
+/* With an offer, the card is a coupon: the accent fills it and the percent is the loudest thing on
+   the page. Without one it stays a quiet card that asks for a number. */
+.pp-capture--offer { background: var(--pp-accent); border-color: transparent; color: var(--pp-accent-ink); }
+.pp--gym .pp-capture--offer { border-width: 0; }
+.pp-coupon__head { display: flex; align-items: flex-start; gap: 14px; }
+.pp-coupon__pct { font-family: var(--pp-display); font-weight: 700; font-size: 52px; line-height: 0.9; letter-spacing: -0.03em; }
+.pp-coupon__pct span { font-size: 24px; vertical-align: top; }
+.pp-coupon__say b { display: block; font-family: var(--pp-display); font-size: 15px; font-weight: 600; line-height: 1.25; }
+.pp-coupon__say p { margin: 6px 0 0; font-size: 14px; line-height: 1.4; opacity: 0.78; }
+.pp-coupon__form { margin-top: 14px; }
+.pp-coupon__field { display: flex; align-items: center; gap: 8px; background: var(--pp-bg); border-radius: var(--pp-bar-radius); padding: 6px 6px 6px 14px; }
+.pp-coupon__field span { font-family: var(--pp-label); font-size: 14px; color: var(--pp-muted); }
+.pp-coupon__field input {
+  flex: 1; min-width: 0; height: 44px; border: 0; background: transparent; color: var(--pp-ink);
+  font: inherit; font-size: 16px; font-variant-numeric: tabular-nums;
+}
+.pp-coupon__field input::placeholder { color: color-mix(in srgb, var(--pp-muted) 80%, transparent); }
+.pp-coupon__field button {
+  flex: none; height: 44px; padding: 0 16px; cursor: pointer; white-space: nowrap;
+  font: inherit; font-size: 14px; font-weight: 600; color: var(--pp-bg); background: var(--pp-ink);
+  border: 0; border-radius: var(--pp-bar-radius);
+}
+.pp--gym .pp-coupon__field, .pp--gym .pp-coupon__field button { border-radius: 0; }
+
+.pp-capture__toggle { display: flex; align-items: center; gap: 10px; width: 100%; background: none; border: 0; padding: 0; font: inherit; text-align: left; cursor: pointer; color: inherit; }
+.pp-capture__toggle:focus-visible { outline: 3px solid color-mix(in srgb, var(--pp-accent) 40%, transparent); outline-offset: 3px; border-radius: 8px; }
+.pp-capture__title { font-size: 15px; font-weight: 600; }
+.pp-capture__sub { display: block; margin-top: 2px; font-size: 12px; color: var(--pp-muted); }
+.pp-strip { display: flex; align-items: center; gap: 10px; }
+.pp-strip b { font-family: var(--pp-display); font-size: 26px; font-weight: 700; letter-spacing: -0.02em; color: var(--pp-accent); }
+.pp-strip span { font-size: 12.5px; font-weight: 500; line-height: 1.35; color: var(--pp-accent); }
+
+.pp-field { margin-top: 10px; }
+.pp-field label { display: block; font-family: var(--pp-label); font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--pp-muted); margin-bottom: 5px; }
+.pp-field input, .pp-field select {
+  width: 100%; height: 48px; padding: 0 13px; font: inherit; font-size: 15px;
+  color: var(--pp-ink); background: var(--pp-bg2);
+  border: 1.5px solid var(--pp-line); border-radius: var(--pp-radius);
+  appearance: none; -webkit-appearance: none;
+}
+.pp-field input::placeholder { color: var(--pp-muted); }
+.pp-field select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5l5-5' fill='none' stroke='%238b8076' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 14px center; padding-right: 34px;
+}
+.pp-field input:focus, .pp-field select:focus { outline: none; border-color: var(--pp-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--pp-accent) 18%, transparent); }
+.pp-field--error input { border-color: var(--pp-alert); }
+.pp-field__msg { margin-top: 4px; font-size: 11px; color: var(--pp-alert); }
+.pp-two { display: flex; gap: 9px; }
+.pp-two > * { flex: 1; }
+/* Inside the coupon the fields sit on the accent, so they invert. */
+.pp-capture--offer .pp-field label { color: color-mix(in srgb, var(--pp-accent-ink) 70%, transparent); }
+.pp-capture--offer .pp-field input, .pp-capture--offer .pp-field select { background: var(--pp-bg); border-color: transparent; color: var(--pp-ink); }
+.pp-capture--offer .pp-field__msg { color: var(--pp-accent-ink); }
+.pp-capture--offer .pp-check { background: color-mix(in srgb, var(--pp-accent-ink) 8%, transparent); border-color: color-mix(in srgb, var(--pp-accent-ink) 30%, transparent); color: var(--pp-accent-ink); }
+.pp-capture--offer .pp-check--on { background: color-mix(in srgb, var(--pp-accent-ink) 14%, transparent); border-color: var(--pp-accent-ink); }
+.pp-capture--offer .pp-check i { background: transparent; border-color: color-mix(in srgb, var(--pp-accent-ink) 55%, transparent); }
+.pp-capture--offer .pp-check--on i { background: var(--pp-accent-ink); border-color: var(--pp-accent-ink); }
+.pp-capture--offer .pp-btn { background: var(--pp-ink); color: var(--pp-bg); }
+.pp-capture--offer .pp-btn--quiet { background: transparent; color: var(--pp-accent-ink); border-color: color-mix(in srgb, var(--pp-accent-ink) 40%, transparent); }
+.pp-capture--offer .pp-fine, .pp-capture--offer .pp-out { color: color-mix(in srgb, var(--pp-accent-ink) 80%, transparent); }
+
+/* the consent tick: a real checkbox, drawn as a box, never as a switch */
+.pp-check {
+  display: flex; gap: 11px; align-items: flex-start; margin-top: 9px; padding: 11px 12px; cursor: pointer;
+  font-size: 12.5px; color: var(--pp-ink2); background: color-mix(in srgb, var(--pp-ink) 4%, transparent);
+  border: 1.5px solid var(--pp-line); border-radius: var(--pp-radius);
+}
+.pp-check input { position: absolute; opacity: 0; width: 0; height: 0; }
+.pp-check i { width: 21px; height: 21px; flex: none; margin-top: 1px; display: grid; place-items: center; border-radius: 6px; border: 1.5px solid color-mix(in srgb, var(--pp-muted) 60%, transparent); background: var(--pp-bg); }
+.pp-check i::after { content: ""; width: 10px; height: 6px; border-left: 2px solid var(--pp-accent-ink); border-bottom: 2px solid var(--pp-accent-ink); transform: rotate(-45deg) translate(1px, -1px); opacity: 0; }
+.pp-check--on { border-color: var(--pp-accent); background: var(--pp-accent-soft); }
+.pp-check--on i { background: var(--pp-accent); border-color: var(--pp-accent); }
+.pp-check--on i::after { opacity: 1; }
+.pp-check:focus-within { outline: 3px solid color-mix(in srgb, var(--pp-accent) 35%, transparent); outline-offset: 2px; }
+.pp-check--off { color: var(--pp-muted); cursor: not-allowed; }
+
+.pp-btn {
+  width: 100%; min-height: 52px; margin-top: 12px; cursor: pointer; font: inherit; font-size: 15px; font-weight: 600;
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  color: var(--pp-accent-ink); background: var(--pp-accent); border: 0; border-radius: var(--pp-bar-radius);
+}
+.pp-btn:active { transform: translateY(1px); }
+.pp-btn:focus-visible { outline: 3px solid color-mix(in srgb, var(--pp-accent) 45%, transparent); outline-offset: 2px; }
+.pp-btn:disabled { background: color-mix(in srgb, var(--pp-muted) 40%, transparent); color: var(--pp-muted); cursor: not-allowed; }
+.pp-btn--quiet { background: transparent; color: var(--pp-ink2); border: 1px solid var(--pp-line); font-size: 13.5px; }
+.pp--gym .pp-btn { border-radius: 0; text-transform: uppercase; letter-spacing: 0.1em; font-size: 13px; font-weight: 600; }
+.pp-spinner { width: 18px; height: 18px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--pp-accent-ink) 40%, transparent); border-top-color: var(--pp-accent-ink); animation: pp-spin 0.8s linear infinite; }
+.pp-btn--quiet .pp-spinner { border-color: color-mix(in srgb, var(--pp-ink) 30%, transparent); border-top-color: var(--pp-ink); }
+@keyframes pp-spin { to { transform: rotate(360deg); } }
+.pp-fine { margin-top: 8px; font-size: 11.5px; color: var(--pp-muted); }
+
+.pp-code { margin-top: 12px; padding: 12px; text-align: center; border: 1.5px dashed color-mix(in srgb, var(--pp-accent) 50%, transparent); border-radius: var(--pp-radius); }
+.pp-code p:first-child { font-family: var(--pp-label); font-size: 10px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--pp-muted); }
+.pp-code b { display: block; margin-top: 4px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 26px; letter-spacing: 0.22em; }
+.pp-code span { display: block; margin-top: 4px; font-size: 12px; color: var(--pp-muted); }
+
+/* the removal line sits outside the card, on the page's own ground */
+.pp-remove { margin: 12px 20px 0; text-align: center; font-size: 13px; line-height: 1.5; color: var(--pp-muted); }
+.pp-remove a, .pp-remove button { color: var(--pp-ink); text-decoration: underline; text-underline-offset: 4px; text-decoration-color: var(--pp-accent); background: none; border: 0; font: inherit; cursor: pointer; padding: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pp *, .pp *::before, .pp *::after { transition: none !important; animation: none !important; }
+}
+
+@media (min-width: 900px) {
+  .pp--cafe .pp-hero, .pp--gym .pp-hero { height: 520px; }
+  .pp--salon .pp-hero { height: 460px; }
+}
+
+/* ---------------------------------------------------------------- pieces the form needs */
+.pp-field textarea {
+  width: 100%; padding: 12px 13px; font: inherit; font-size: 15px; line-height: 1.4; resize: vertical;
+  color: var(--pp-ink); background: var(--pp-bg2);
+  border: 1.5px solid var(--pp-line); border-radius: var(--pp-radius);
+}
+.pp-field textarea::placeholder { color: var(--pp-muted); }
+.pp-field textarea:focus { outline: none; border-color: var(--pp-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--pp-accent) 18%, transparent); }
+.pp-star {
+  width: 38px; height: 38px; cursor: pointer; font-size: 15px; line-height: 1;
+  color: var(--pp-muted); background: transparent;
+  border: 1px solid var(--pp-line); border-radius: var(--pp-radius);
+}
+.pp-star--on { color: var(--pp-accent); border-color: var(--pp-accent); background: var(--pp-accent-soft); }
+.pp-star:focus-visible { outline: 3px solid color-mix(in srgb, var(--pp-accent) 40%, transparent); outline-offset: 2px; }
+.pp-toggle-mark { font-size: 18px; color: var(--pp-muted); }
+
+/* the coupon: the accent fills the card, so everything inside it inverts */
+.pp-coupon__head { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 12px; text-align: left; }
+.pp-coupon__say b { display: block; font-family: var(--pp-display); font-size: 15px; font-weight: 600; line-height: 1.25; }
+.pp-coupon__say p { display: block; margin: 5px 0 0; font-size: 13px; line-height: 1.35; opacity: 0.78; }
+.pp-capture--offer .pp-capture__title { color: var(--pp-accent-ink); font-family: var(--pp-display); font-size: 15px; font-weight: 600; }
+.pp-capture--offer .pp-capture__sub { color: color-mix(in srgb, var(--pp-accent-ink) 78%, transparent); }
+.pp-capture--offer .pp-toggle-mark { color: color-mix(in srgb, var(--pp-accent-ink) 80%, transparent); }
+.pp-capture--offer .pp-coupon__say, .pp-capture--offer .pp-coupon__pct { color: var(--pp-accent-ink); }
+
+/* a business with no photograph: the accent field itself, with its name on it */
+.pp-hero--plate .pp-hero__monogram { display: none; }
+/* The plate is the accent itself, so its ink is whatever the accent can carry: the accent walk has
+   already proved that colour passes 4.5:1 on the accent, in every world, for every hue an owner can
+   pick. Forcing white here is how a cafe with no photograph ended up at 1.96:1 on its own amber. */
+.pp-hero--plate { --pp-plate-ink: var(--pp-accent-ink); --pp-plate-ink-soft: color-mix(in srgb, var(--pp-accent-ink) 86%, transparent); }
+.pp-hero--plate .pp-hero__over { color: var(--pp-plate-ink); }
+.pp-hero--plate .pp-name, .pp-hero--plate .pp-rule span { color: var(--pp-plate-ink); }
+.pp-hero--plate .pp-rule i { background: var(--pp-plate-ink-soft); }
+.pp-hero--plate .pp-kicker, .pp-hero--plate .pp-city { color: var(--pp-plate-ink-soft); }
+/* Without a photograph the salon's hero is the accent plate, not the white card it uses over a
+   photograph: the same ground as every other world's plate, with the accent's own ink on it. */
+.pp--salon .pp-hero--plate .pp-hero__over { background: transparent; border: 0; box-shadow: none; padding: 24px 18px; }
+
+/* The coupon has to win over each world's own card fill, or the accent never shows. */
+.pp--cafe .pp-capture.pp-capture--offer,
+.pp--salon .pp-capture.pp-capture--offer,
+.pp--gym .pp-capture.pp-capture--offer,
+.pp--restaurant .pp-capture.pp-capture--offer,
+.pp--common .pp-capture.pp-capture--offer {
+  background: var(--pp-accent); border-color: transparent; box-shadow: none;
+}
+/* The removal line sits under the coupon and must never touch the page edge. */
+.pp-out { padding: 0 16px; }
+
+/* ---------------------------------------------------------------- the menu sheet and its label */
+/* The label belongs to the card, not to the sheet: a menu's own heading is content, and the sheet
+   gets a margin of its own so it reads as paper rather than as a cropped photo. */
+.pp-menu-item { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.pp-menu-item__tag {
+  font-family: var(--pp-label); font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase;
+  color: var(--pp-muted);
+}
+.pp-thumb { position: relative; padding: 8px; }
+.pp-thumb img { border-radius: calc(var(--pp-radius) - 6px); }
+.pp--gym .pp-thumb { padding: 6px; }
+.pp--gym .pp-thumb img { border-radius: 0; }
+
+/* ---------------------------------------------------------------- the salon: type on solid ground */
+/* A pale photograph under a pale wash has nowhere for the eye to land, so the name gets its own
+   ground and the photograph keeps the band above it. */
+.pp--salon .pp-hero__fade {
+  background: linear-gradient(to bottom, transparent 52%, rgba(250, 245, 244, 0.45) 100%);
+}
+.pp--salon .pp-hero__over {
+  inset: auto 16px 16px 16px; padding: 16px 18px;
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid var(--pp-line); border-radius: var(--pp-radius-lg);
+  box-shadow: 0 18px 40px -30px rgba(64, 40, 50, 0.45);
+}
+
+/* ---------------------------------------------------------------- wide: a real desktop composition */
+/* The phone layout is untouched. On a laptop the page stops being a 390 strip: the photograph takes
+   one side, the name and the facts the other, and the sections below use the full measure. */
+@media (min-width: 900px) {
+  .pp-shell {
+    max-width: 1120px;
+    padding: 0 28px 24px;
+    display: grid;
+    grid-template-columns: minmax(0, 1.06fr) minmax(0, 1fr);
+    column-gap: 36px;
+    grid-template-areas:
+      "hero status"
+      "hero place"
+      "hero find"
+      "stats stats"
+      "menu menu"
+      "capture capture"
+      "social social"
+      "hours hours"
+      "pair pair"
+      "feedback feedback"
+      "foot foot";
+  }
+  .pp-hero { grid-area: hero; height: 100%; min-height: 660px; margin-top: 20px; }
+  .pp-hero__over { padding: 40px 26px 26px; }
+  .pp-status { grid-area: status; margin: 20px 0 0; align-self: start; }
+  .pp-section--place { grid-area: place; margin-top: 20px; padding: 0; }
+  .pp-section--find { grid-area: find; margin-top: 20px; padding: 0; }
+  .pp-section--stats { grid-area: stats; margin-top: 28px; padding: 0; }
+  .pp-section--menu { grid-area: menu; margin-top: 28px; padding: 0; }
+  .pp-section--social { grid-area: social; margin-top: 28px; padding: 0; }
+  .pp-section--hours { grid-area: hours; margin-top: 28px; padding: 0; }
+  .pp-section--pair { grid-area: pair; margin-top: 28px; padding: 0; }
+  .pp-section--feedback { grid-area: feedback; margin-top: 16px; padding: 0; }
+  .pp-capture { grid-area: capture; margin: 28px 0 0; }
+  .pp-foot { grid-area: foot; }
+  .pp-thumbs { grid-template-columns: 1fr 1fr; }
+  .pp--salon .pp-thumbs { grid-template-columns: 1fr 1fr; }
+  .pp-name { font-size: 52px; }
+  .pp--salon .pp-name { font-size: 42px; }
+  .pp-headline { font-size: 34px; }
+  .pp-quick { gap: 12px; }
+}
+
+/* The coupon must read as a coupon at 1280 as well as 390: the head and the two lines are blocks,
+   not one long row that collapses into a bar when the column gets wide. */
+.pp-capture--offer .pp-coupon__head { width: 100%; }
+.pp-capture--offer .pp-capture__toggle { flex-wrap: wrap; align-items: flex-start; }
+.pp-capture--offer .pp-capture__toggle > span { width: 100%; }
+.pp-capture--offer .pp-capture__title,
+.pp-capture--offer .pp-capture__sub { display: block; }
+.pp-capture--offer .pp-capture__sub { margin-top: 6px; }
+.pp-capture--offer .pp-toggle-mark { display: none; }
+/* The removal line follows the coupon at every width, so the wrapper is what the grid places. */
+.pp-capture-wrap { display: block; }
+@media (min-width: 900px) {
+  .pp-capture-wrap { grid-area: capture; margin: 28px 0 0; }
+  .pp-capture-wrap .pp-capture { margin: 0; }
+  .pp-capture-wrap .pp-out { margin: 12px 0 0; }
+}
+
+/* The hero has to make an ordinary photograph look deliberate, because a real business hands us a
+   phone photo taken at an angle in poor light. A considered crop, a deeper scrim where the name sits
+   and a vignette that closes the edges are what do that work; none of it depends on the photograph. */
+.pp-hero img { object-position: center 32%; filter: saturate(1.04) contrast(1.03); }
+.pp-hero::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(120% 90% at 50% 35%, transparent 45%, rgba(0, 0, 0, 0.28) 100%);
+}
+.pp--salon .pp-hero::after { background: radial-gradient(120% 90% at 50% 35%, transparent 50%, rgba(60, 40, 45, 0.16) 100%); }
+.pp--cafe .pp-hero__over { padding-bottom: 26px; }
+
+/* The kicker sits on whatever the photograph happens to be, so it carries its own shadow. */
+.pp--cafe .pp-kicker, .pp--gym .pp-kicker { text-shadow: 0 1px 8px rgba(0, 0, 0, 0.65); }
+
+/* ================================================================= restaurant: an evening room */
+/* Not the cafe with the hue turned round. Night rather than morning, a table rather than a counter,
+   a menu you sit with rather than glance at: deep oxblood ground, a high contrast serif instead of
+   condensed uppercase, centred type, wide gaps and a menu that is given the room it deserves. */
+.pp--restaurant {
+  --pp-bg: #150d10;
+  --pp-bg2: #1d1216;
+  --pp-surface: #201318;
+  --pp-raised: #2a1a20;
+  --pp-ink: #f3e7dc;
+  --pp-ink2: #cdb6ae;
+  --pp-muted: #9c8079;
+  --pp-line: rgba(243, 231, 220, 0.14);
+  --pp-ok: #9ec9a8;
+  --pp-alert: #d9736a;
+  --pp-display: 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
+  --pp-label: 'Cormorant Garamond', Georgia, serif;
+  --pp-name-size: 46px;
+  --pp-name-weight: 500;
+  --pp-name-spacing: 0.005em;
+  --pp-name-transform: none;
+  --pp-label-size: 12px;
+  --pp-label-spacing: 0.24em;
+  --pp-radius: 8px;
+  --pp-radius-lg: 10px;
+  --pp-hero-radius: 0 0 6px 6px;
+  --pp-gap: 42px;
+  --pp-card-shadow: none;
+  color-scheme: dark;
+  background-color: var(--pp-bg);
+  background-image:
+    radial-gradient(90% 45% at 50% 0%, rgba(214, 140, 96, 0.16), transparent 70%),
+    radial-gradient(70% 40% at 50% 100%, rgba(120, 40, 48, 0.18), transparent 70%);
+  background-repeat: no-repeat;
+}
+.pp--restaurant .pp-hero { height: 64svh; min-height: 420px; }
+.pp--restaurant .pp-hero__over { text-align: center; padding: 48px 22px 30px; }
+.pp--restaurant .pp-name { font-size: var(--pp-name-size); letter-spacing: 0.01em; }
+.pp--restaurant .pp-name__wrap { padding: 0; }
+.pp--restaurant .pp-name__wrap::before, .pp--restaurant .pp-name__wrap::after { content: none; }
+.pp--restaurant .pp-rule { justify-content: center; }
+.pp--restaurant .pp-rule i { width: 40px; }
+.pp--restaurant .pp-rule span { font-family: var(--pp-display); font-size: 13px; letter-spacing: 0.32em; font-style: italic; text-transform: none; }
+.pp--restaurant .pp-city { text-align: center; font-family: var(--pp-display); font-size: 15px; letter-spacing: 0.08em; }
+.pp--restaurant .pp-kicker { text-align: center; font-family: var(--pp-display); font-size: 13px; letter-spacing: 0.22em; font-variant: small-caps; }
+.pp--restaurant .pp-status { text-align: center; background: rgba(32, 19, 24, 0.82); border-color: rgba(243, 231, 220, 0.16); }
+.pp--restaurant .pp-status__row { justify-content: center; gap: 16px; }
+.pp--restaurant .pp-status__next { font-family: var(--pp-display); font-size: 18px; }
+.pp--restaurant .pp-status__times { justify-content: center; gap: 24px; font-family: var(--pp-display); font-size: 12px; }
+.pp--restaurant .pp-label { justify-content: center; }
+.pp--restaurant .pp-label__text { font-family: var(--pp-display); font-size: 12px; letter-spacing: 0.3em; font-variant: small-caps; }
+.pp--restaurant .pp-label__text i { display: none; }
+.pp--restaurant .pp-section { text-align: center; }
+.pp--restaurant .pp-headline { font-size: 34px; font-weight: 500; letter-spacing: 0; }
+.pp--restaurant .pp-blurb { font-size: 16px; line-height: 1.7; color: var(--pp-ink2); max-width: 34ch; margin-left: auto; margin-right: auto; }
+.pp--restaurant .pp-addr { justify-content: center; text-align: left; }
+.pp--restaurant .pp-quick button { background: transparent; border-color: rgba(243, 231, 220, 0.2); border-radius: 4px; }
+.pp--restaurant .pp-stats { border: 0; border-top: 1px solid var(--pp-line); border-bottom: 1px solid var(--pp-line); border-radius: 0; }
+.pp--restaurant .pp-stat { background: transparent; padding: 18px 10px; }
+.pp--restaurant .pp-stat b { font-family: var(--pp-display); font-weight: 500; font-size: 26px; }
+.pp--restaurant .pp-stat span { font-family: var(--pp-display); font-size: 11px; letter-spacing: 0.2em; font-variant: small-caps; }
+.pp--restaurant .pp-thumbs { grid-template-columns: 1fr; gap: 18px; }
+.pp--restaurant .pp-thumb { padding: 14px; background: #efe6da; border-color: rgba(243, 231, 220, 0.25); }
+.pp--restaurant .pp-thumb img { border-radius: 0; }
+.pp--restaurant .pp-menu-item__tag { text-align: center; font-family: var(--pp-display); font-size: 12px; letter-spacing: 0.22em; font-variant: small-caps; }
+.pp--restaurant .pp-coupon__pct, .pp--restaurant .pp-capture__title { font-family: var(--pp-display); font-weight: 500; }
+.pp--restaurant .pp-coupon__say b { font-family: var(--pp-display); font-weight: 500; font-size: 18px; }
+.pp--restaurant .pp-row, .pp--restaurant .pp-hours-toggle { border-radius: 4px; background: rgba(32, 19, 24, 0.7); }
+.pp--restaurant .pp-pair button { border-radius: 4px; }
+.pp--restaurant .pp-foot b { font-family: var(--pp-display); font-weight: 500; letter-spacing: 0.34em; }
+
+/* ================================================================= common: the one that carries most */
+/* Neutral, confident, no hue of its own: a slate ground, clean grotesk, generous air, hairline rules
+   and the business's own accent doing every piece of colour work. Most businesses are not a cafe or
+   a gym, so this is the world that has to be the least embarrassing to show a stranger. */
+.pp--common {
+  --pp-bg: #171b21;
+  --pp-bg2: #1d222a;
+  --pp-surface: #1d222a;
+  --pp-raised: #232a33;
+  --pp-ink: #eceff3;
+  --pp-ink2: #b8c1cc;
+  --pp-muted: #8b96a4;
+  --pp-line: #2b333d;
+  --pp-ok: #6ecf9b;
+  --pp-alert: #e2705f;
+  --pp-display: 'Space Grotesk', system-ui, sans-serif;
+  --pp-name-size: 36px;
+  --pp-name-weight: 600;
+  --pp-name-spacing: -0.015em;
+  --pp-name-transform: none;
+  --pp-label-size: 10px;
+  --pp-label-spacing: 0.24em;
+  --pp-radius: 12px;
+  --pp-radius-lg: 14px;
+  --pp-hero-radius: 14px;
+  --pp-gap: 30px;
+  color-scheme: dark;
+  background-color: var(--pp-bg);
+  background-image: linear-gradient(180deg, #1b2129 0%, #171b21 32%, #171b21 100%);
+  background-repeat: no-repeat;
+}
+.pp--common .pp-hero { height: 46svh; min-height: 300px; margin-top: 16px; border: 1px solid var(--pp-line); }
+.pp--common .pp-hero__over { padding: 40px 20px 20px; }
+.pp--common .pp-name__wrap { padding: 0; }
+.pp--common .pp-name__wrap::before, .pp--common .pp-name__wrap::after { content: none; }
+.pp--common .pp-rule i { width: 18px; }
+.pp--common .pp-rule span { letter-spacing: 0.26em; font-size: 11px; }
+.pp--common .pp-status { background: #1d222a; border-color: #2b333d; }
+.pp--common .pp-section { padding: 0 20px; }
+.pp--common .pp-label { border-bottom: 1px solid var(--pp-line); padding-bottom: 9px; }
+.pp--common .pp-label__text i { width: 8px; height: 8px; border-radius: 2px; }
+.pp--common .pp-headline { font-size: 30px; letter-spacing: -0.02em; }
+.pp--common .pp-blurb { font-size: 15.5px; line-height: 1.6; }
+.pp--common .pp-quick button { background: #1d222a; border-color: #2b333d; border-radius: 10px; }
+.pp--common .pp-stats { border: 0; gap: 10px; }
+.pp--common .pp-stat { background: #1d222a; border: 1px solid #2b333d; border-radius: 12px; }
+.pp--common .pp-stat + .pp-stat { border-left: 1px solid #2b333d; }
+.pp--common .pp-stat b { font-family: var(--pp-body); font-weight: 600; font-size: 22px; letter-spacing: -0.02em; }
+.pp--common .pp-thumb { background: #1d222a; border-color: #2b333d; }
+.pp--common .pp-capture { background: #1d222a; border-color: #2b333d; }
+.pp--common .pp-row, .pp--common .pp-hours-toggle { background: #1d222a; border-color: #2b333d; }
+.pp--common .pp-foot b { letter-spacing: 0.26em; font-weight: 600; }

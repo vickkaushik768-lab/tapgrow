@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { api, ApiError } from '../lib/api';
+import { downscaleImage } from '../lib/image';
 import { Alert, Button, Field, Input, Select, Spinner, Textarea, useToast } from './ui';
 import { CATEGORY_LABELS } from '../lib/api';
 
@@ -81,9 +82,13 @@ export function BusinessForm({
 
   const ACCEPTED = ['image/png', 'image/jpeg', 'image/webp'];
 
+  // The file is shrunk before it is sent, so a normal phone photograph is accepted and the 512 KB
+  // limit applies to what goes over the network, not to what the owner picked.
+  const MAX_INPUT_BYTES = 20 * 1024 * 1024;
+
   function validate(file: File): string | null {
     if (!ACCEPTED.includes(file.type)) return 'Choose a PNG, JPG or WebP image.';
-    if (file.size > 512 * 1024) return `That image is ${Math.round(file.size / 1024)} KB. The limit is 512 KB.`;
+    if (file.size > MAX_INPUT_BYTES) return `That image is ${Math.round(file.size / 1024 / 1024)} MB. The limit is 20 MB.`;
     return null;
   }
 
@@ -124,13 +129,12 @@ export function BusinessForm({
     setUploading(true);
     setProgress(1);
     try {
-      const dataUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result));
-        reader.onerror = () => reject(new Error('Could not read that file.'));
-        reader.readAsDataURL(file);
-      });
-      const res = await uploadWithProgress(dataUrl, setProgress);
+      // Cover: wide enough for a desktop card, no larger. Logo: a square mark, never bigger.
+      const sized = await downscaleImage(file, target === 'cover'
+        ? { maxWidth: 1600, maxHeight: 1200, quality: 0.82 }
+        : { maxWidth: 512, maxHeight: 512, quality: 0.9 });
+      if (sized.bytes > 512 * 1024) throw new ApiError(400, 'too_large', 'That image is still too large after resizing. Try a smaller one.');
+      const res = await uploadWithProgress(sized.dataUrl, setProgress);
       if (target === 'cover') {
         setValues((v) => ({ ...v, coverImageUrl: res.url }));
         setCoverPreview(null);
@@ -246,7 +250,7 @@ export function BusinessForm({
             <div className="h-full bg-champagne transition-all" style={{ width: `${Math.max(progress, 8)}%` }} />
           </div>
         ) : null}
-        <p className="mt-1.5 text-xs text-muted">PNG, JPG or WebP, up to 512 KB. A preview shows before the logo is saved.</p>
+        <p className="mt-1.5 text-xs text-muted">PNG, JPG or WebP. Shrunk before upload, so a phone photo is fine.</p>
         {storage?.ephemeral ? (
           <p className="mt-1 text-xs text-[#8a6d2f]">
             Demo instance: images are stored on this server&apos;s local disk and are lost when the free instance restarts.
@@ -304,7 +308,7 @@ export function BusinessForm({
             />
           </div>
         </div>
-        <p className="mt-1.5 text-xs text-muted">Wide image for the top of your public page. PNG, JPG or WebP, up to 512 KB.</p>
+        <p className="mt-1.5 text-xs text-muted">Wide image for the top of your public page. Shrunk to 1600 pixels wide before upload, so a phone photo is fine.</p>
       </div>
 
       <Field label="Google Maps link" hint="Optional. Leave blank and we build a Maps link from your address.">

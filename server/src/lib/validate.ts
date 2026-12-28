@@ -120,6 +120,13 @@ export const businessInputSchema = z.object({
   coverImageUrl: z.string().trim().max(500_000).optional().nullable(),
   mapsUrl: externalUrl.optional().nullable(),
   openingHours: openingHoursSchema,
+  // The owner's own accent. Null means "derive it from the cover photograph".
+  themeAccent: z.string().trim().regex(/^#[0-9a-fA-F]{6}$/, 'Pick a colour like #4A2545.').optional().nullable(),
+  // The world the page is built in. Null means "the one your category starts on".
+  themeWorld: z.enum(['cafe', 'salon', 'gym']).optional().nullable(),
+  // Facts about the shop itself, shown in the stats row when the owner has filled them in.
+  dishCount: z.number().int().min(1).max(999).optional().nullable(),
+  foundedYear: z.number().int().min(1800).max(2100).optional().nullable(),
 });
 
 export const destinationKinds = [

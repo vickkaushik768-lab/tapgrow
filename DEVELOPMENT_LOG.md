@@ -354,3 +354,54 @@ replaced would unmount the tree into a blank page. `ErrorBoundary` now wraps the
 failure reloads once (guarded by sessionStorage so a real error cannot loop), and if that does not
 fix it the page says what happened and offers a reload and a way home. 109 tests, build clean, the
 16-check capture guard still passing.
+
+### The public page, rebuilt as soft cards
+
+Direction C, in the real page. Presentation only: no API change, no schema change, every behaviour
+kept (quick actions, menu photos and the viewer, capture form, consent, offer, hours, share, private
+feedback, removal and thank-you flows).
+
+- Its own stylesheet with tokens rather than dashboard utility classes, so the page keeps its shape
+  when the dashboard palette moves.
+- The hero is a rounded photograph card that fills at every width: the image is an absolute fill with
+  object-fit cover, verified at 360, 390, 430 and 1280 where the image's rendered box equals the
+  card's to the pixel.
+- The name plate sits BELOW the photograph, not over it. Overlapping guaranteed that whatever the
+  business put at the bottom of its own picture was covered by the card - the first render cut a line
+  of text in half. A photograph is not a texture to be covered.
+- No photograph is a designed case, not a broken one: a plate in the business's accent with its
+  initials.
+- The accent is derived from the cover photograph's dominant hue on the client (24x24 canvas sample,
+  greys ignored), with a hue per category until it arrives, so the page paints immediately.
+- Contrast is enforced, not hoped for: the accent is walked darker until white text on it reaches
+  4.5:1, and the tint is walked lighter until the accent passes on top of it.
+- The capture card is the loudest thing on the page: the offer is a bordered tinted strip at its top,
+  the consent boxes are real checkboxes drawn as boxes and unticked by default, and the submit button
+  carries the accent. The removal link moved out of the card to its own line.
+
+Measured on the same throttled profile: first contentful paint 2,612 ms against 2,512 ms before, so
+level. The page's own code is unchanged in weight; the transfer is 256 KB of which about 180 KB is
+the business's cover photograph. Resizing the cover on upload is the next piece of work.
+
+Verified by driving the real page: scripts/public-states-check.cjs, 26 checks at 390 and 1280, all
+passing. Suite 109 tests, route walk 42/42.
+
+### Pinch to read the small print, and the owner's own colour
+
+The viewer fills the width now, but a menu photographed at an angle still has small type. Pinch scales
+the page up to 4x and one finger drags it; double tap toggles 2x. The important part is that a pinch
+can never be read as a page turn: two pointers means zoom and the swipe that was starting is dropped,
+one pointer turns the page only when the page is not zoomed.
+
+The accent is the owner's when they set one: businesses.theme_accent, one hex colour through the same
+PATCH as the rest of the business, with a picker in My digital page and "use my photograph's colour"
+to clear it. Their hue and saturation are kept and only the lightness is walked until white text
+passes 4.5:1.
+
+Measured, with a demo menu page whose content fills the sheet (earlier fixtures had their own margins
+baked in, which made every screenshot look broken no matter what the CSS did):
+- one photo: source 900x1200, image rendered 326x434.7, tile 328x436.7 - the tile is the image plus a
+  one-pixel border, so the card ends where the menu ends
+- two photos: both tiles 212 tall, images 210, both from 900x1200 sources - equal, nothing cropped
+- pinch: scale 2.728 after a synthetic pinch, page counter still 1 / 1, so it did not turn the page
+- accent override: #1D3B2A came back as hsl(146 34% 34%) on the page

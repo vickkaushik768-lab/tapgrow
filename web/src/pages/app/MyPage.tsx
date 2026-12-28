@@ -12,6 +12,8 @@ export default function MyPage() {
   const { current, reload } = useBusiness();
   const { data, loading, reload: reloadDetail } = useApiData<any>(current ? `/api/businesses/${current.id}` : null, [current?.id]);
   const [busy, setBusy] = useState(false);
+  const [accentBusy, setAccentBusy] = useState(false);
+  const [accentDraft, setAccentDraft] = useState('#4a2545');
   const toast = useToast();
 
   if (!current) return null;
@@ -82,6 +84,58 @@ export default function MyPage() {
             await reload();
           }}
         />
+      </Card>
+
+      <Card>
+        <CardHeader
+          title="Page colour"
+          subtitle="Your public page takes its colour from your cover photograph. Pick one here to use your own instead."
+        />
+        <div className="flex flex-wrap items-center gap-3 px-5 pb-6 sm:px-6">
+          <input
+            type="color"
+            aria-label="Page colour"
+            value={accentDraft}
+            onChange={(e) => setAccentDraft(e.target.value)}
+            className="h-11 w-16 cursor-pointer rounded-lg border border-hairline bg-white p-1"
+          />
+          <Button
+            size="sm"
+            loading={accentBusy}
+            onClick={async () => {
+              setAccentBusy(true);
+              try {
+                await api.patch(`/api/businesses/${current!.id}`, { themeAccent: accentDraft });
+                toast.push('Page colour saved.', 'success');
+                reloadDetail();
+              } catch (err) {
+                toast.push(err instanceof ApiError ? err.message : 'Could not save that colour.', 'error');
+              } finally {
+                setAccentBusy(false);
+              }
+            }}
+          >
+            Save colour
+          </Button>
+          <button
+            type="button"
+            onClick={async () => {
+              setAccentBusy(true);
+              try {
+                await api.patch(`/api/businesses/${current!.id}`, { themeAccent: null });
+                toast.push('Back to the colour from your photograph.', 'success');
+                reloadDetail();
+              } catch (err) {
+                toast.push(err instanceof ApiError ? err.message : 'Could not reset that.', 'error');
+              } finally {
+                setAccentBusy(false);
+              }
+            }}
+            className="text-xs text-muted underline underline-offset-4"
+          >
+            Use my photograph&apos;s colour
+          </button>
+        </div>
       </Card>
 
       <OfferSettings

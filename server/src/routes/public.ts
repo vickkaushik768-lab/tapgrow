@@ -40,6 +40,13 @@ function landingPayload(db: Db, businessId: string, isDemo: boolean) {
       address: business.address,
       phone: business.phone,
       isDemo,
+      // The owner's own accent, or null to derive it from the cover photograph.
+      themeAccent: business.theme_accent ?? null,
+      // The world they chose, or null for the one their category starts on.
+      themeWorld: business.theme_world ?? null,
+      // Facts about the shop, or null so the page shows what it knows instead.
+      dishCount: business.dish_count ?? null,
+      foundedYear: business.founded_year ?? null,
     },
     page: page ? { headline: page.headline, subheadline: page.subheadline, theme: page.theme } : null,
     destinations: destinations.map((d) => ({ id: d.id, kind: d.kind, label: d.label, url: d.url })),
@@ -218,7 +225,7 @@ export function publicRouter(db: Db): Router {
     const page = db.get('SELECT business_id, published FROM landing_pages WHERE slug = ?', [input.slug]);
     if (!page) throw notFound('That page does not exist.');
     const business = db.get(
-      'SELECT id, status, is_demo, name, capture_offer_enabled, capture_offer_percent FROM businesses WHERE id = ?',
+      'SELECT id, status, is_demo, name, category, theme_world, capture_offer_enabled, capture_offer_percent FROM businesses WHERE id = ?',
       [page.business_id],
     );
     if (!business || business.status === 'suspended') throw notFound('That page is not available.');
