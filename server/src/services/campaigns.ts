@@ -127,6 +127,8 @@ export interface Recipient {
   birthDay: number | null;
   birthMonth: number | null;
   offerCode: string | null;
+  /** The discount this customer was promised. {{offer}} renders as this, never as the code. */
+  offerPercent: number | null;
   lastSeenAt: string | null;
 }
 
@@ -148,7 +150,7 @@ export function recipientsFor(db: Db, businessId: string, kind: CampaignKind, li
           : '';
   const params = kind === 'win_back' ? [businessId, cutoff] : [businessId];
   const rows = db.all(
-    `SELECT id, full_name, phone_e164, birth_day, birth_month, offer_code, created_at
+    `SELECT id, full_name, phone_e164, birth_day, birth_month, offer_code, offer_percent, created_at
        FROM customers
       WHERE business_id = ?
         AND unsubscribed_at IS NULL
@@ -165,6 +167,7 @@ export function recipientsFor(db: Db, businessId: string, kind: CampaignKind, li
     birthDay: r.birth_day === null ? null : Number(r.birth_day),
     birthMonth: r.birth_month === null ? null : Number(r.birth_month),
     offerCode: (r.offer_code as string) ?? null,
+    offerPercent: r.offer_percent === null || r.offer_percent === undefined ? null : Number(r.offer_percent),
     lastSeenAt: (r.created_at as string) ?? null,
   }));
 }
@@ -231,7 +234,8 @@ export function campaignPreview(db: Db, campaignId: string) {
     recipients: recipients.map((r) => ({
       ...r,
       rendered: renderMessage(campaign.body as string, {
-        name: r.name, business: (business?.name as string) ?? '', offer: r.offerCode,
+        name: r.name, business: (business?.name as string) ?? '',
+        offer: r.offerPercent === null ? null : `${r.offerPercent}%`,
         birthDay: r.birthDay, birthMonth: r.birthMonth,
       }),
     })),

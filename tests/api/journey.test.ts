@@ -980,3 +980,37 @@ describe('win-back and loyalty mean what they say', () => {
     expect(after.body.audience.winbackDays).toBe(45);
   });
 });
+
+describe('campaign copy comes from the library', () => {
+  it('offers frames for the kind, hides the offer frames without an offer, and renders the discount as a percentage', async () => {
+    await registerUser(h.agent, 'copy-owner@example.com');
+    const created = await createBusiness(h.agent, 'Copy Cafe');
+    const id = created.business.id as string;
+    const slug = created.page.slug as string;
+    await h.agent.post(`/api/businesses/${id}/billing/trial`).send({});
+    await h.agent.post(`/api/businesses/${id}/publish`).send({ published: true });
+
+    const admin = request.agent(h.app);
+    await admin.post('/api/auth/login').send(ADMIN);
+
+    const noOffer = await admin.get(`/api/admin/campaigns/copy?businessId=${id}&kind=festival&occasion=Diwali`);
+    expect(noOffer.status).toBe(200);
+    expect(noOffer.body.source).toBe('library');
+    expect(noOffer.body.suggestions.length).toBeGreaterThan(0);
+    for (const s of noOffer.body.suggestions) expect(s).not.toContain('{{offer}}');
+
+    // Turn the offer on: the offer frames appear.
+    await h.agent.patch(`/api/businesses/${id}/capture-offer`).send({ enabled: true, percent: 20, expiryDays: 7 });
+    const withOffer = await admin.get(`/api/admin/campaigns/copy?businessId=${id}&kind=festival&occasion=Diwali`);
+    expect(withOffer.body.suggestions.some((s: string) => s.includes('{{offer}}'))).toBe(true);
+
+    // The offer variable renders as the customer's discount, never as their ticket code.
+    await request(h.app).post('/api/public/customers').send({ slug, fullName: 'Copy One', phone: '9876500501', consent: { whatsapp: true } });
+    const preview = await admin.post('/api/admin/campaigns/preview').send({
+      businessId: id, kind: 'festival', body: 'Hi {{name}}, {{offer}} off at {{business}}.',
+    });
+    expect(preview.status).toBe(200);
+    expect(preview.body.recipients[0].rendered).toContain('20% off at Copy Cafe');
+    expect(preview.body.recipients[0].rendered).not.toMatch(/[A-Z0-9]{6} off at/);
+  });
+});

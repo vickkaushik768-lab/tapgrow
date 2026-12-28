@@ -12,6 +12,7 @@ import { notify } from '../services/notifications';
 import { resolveUpiVpa } from '../services/payments/upi';
 import { customerStats, customersCsv, listCustomers, listWithdrawals, restoreCustomer } from '../services/customers';
 import { CAMPAIGN_KINDS, audienceFor, campaignPreview, createCampaign, listCampaigns, messageCostPaise, queueCampaign, queueForCampaign, renderMessage, recipientsFor, walletFor, creditWallet, setWinbackDays, winbackDays } from '../services/campaigns';
+import { suggestCopy } from '../services/copy';
 
 export function adminRouter(db: Db): Router {
   const router = Router();
@@ -583,6 +584,24 @@ export function adminRouter(db: Db): Router {
     res.json({ winbackDays: days });
   }));
 
+  /**
+   * Candidate copy for a campaign, from the library. Nothing here calls a model or leaves the
+   * building: the frames are vetted text with the four variables the data supports, and a frame that
+   * needs an offer is absent when the business has none.
+   */
+  router.get('/campaigns/copy', asyncHandler(async (req, res) => {
+    const kind = String(req.query.kind || 'festival');
+    if (!CAMPAIGN_KINDS.includes(kind as any)) throw badRequest('That is not a campaign kind.');
+    const businessId = String(req.query.businessId || '');
+    const business = businessId ? db.get('SELECT id, category, capture_offer_enabled, capture_offer_percent FROM businesses WHERE id = ?', [businessId]) : null;
+    if (businessId && !business) throw notFound('Business not found.');
+    const result = await suggestCopy(
+      { kind: kind as any, occasion: String(req.query.occasion || ''), category: String(business?.category ?? 'other') },
+      { hasOffer: Number(business?.capture_offer_enabled) === 1 },
+    );
+    res.json(result);
+  }));
+
   router.get('/campaigns', asyncHandler((req, res) => {
     const businessId = String(req.query.businessId || '');
     if (!businessId) throw badRequest('Pick a business first.');
@@ -630,7 +649,8 @@ export function adminRouter(db: Db): Router {
       recipients: recipients.map((r) => ({
         ...r,
         rendered: renderMessage(input.body, {
-          name: r.name, business: business.name as string, offer: r.offerCode,
+          name: r.name, business: business.name as string,
+          offer: r.offerPercent === null ? null : `${r.offerPercent}%`,
           birthDay: r.birthDay, birthMonth: r.birthMonth,
         }),
       })),

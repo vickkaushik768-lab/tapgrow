@@ -55,13 +55,15 @@ export default function AdminCampaigns() {
   const [lapsedDays, setLapsedDays] = useState<string | null>(null);
   const [occasion, setOccasion] = useState('Diwali');
   const [name, setName] = useState('Diwali greeting');
-  const [body, setBody] = useState('Hi {{name}}, {{business}} wishes you a happy Diwali. Show this message for {{offer}} off your next order.');
+  const [body, setBody] = useState('');
   const [audience, setAudience] = useState<Audience | null>(null);
   const [preview, setPreview] = useState<{ count: number; recipients: Recipient[] } | null>(null);
   const [wallet, setWallet] = useState<{ balance: number; costPaise: number; balanceValuePaise: number; queued: number; blocked: number } | null>(null);
   const [topUp, setTopUp] = useState('50');
   const [queue, setQueue] = useState<{ queued: number; blocked: number; wouldSpendPaise: number; connected: boolean; rows: any[] } | null>(null);
   const [campaignId, setCampaignId] = useState<string | null>(null);
+  const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [bodyTouched, setBodyTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -98,6 +100,28 @@ export default function AdminCampaigns() {
       }
     })();
   }, [businessId, kind, lapsedDays]);
+
+  // The blank box is where a bad message comes from, so the field opens with a suggestion for the
+  // selected kind and occasion and the others are one click away. Typing takes it over.
+  useEffect(() => {
+    if (!businessId) return;
+    let alive = true;
+    void (async () => {
+      try {
+        const res = await api.get<{ suggestions: string[] }>(
+          `/api/admin/campaigns/copy?businessId=${businessId}&kind=${kind}&occasion=${encodeURIComponent(occasion)}`,
+        );
+        if (!alive) return;
+        setSuggestions(res.suggestions);
+        if (!bodyTouched) setBody(res.suggestions[0] ?? '');
+      } catch {
+        if (alive) setSuggestions([]);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [businessId, kind, occasion, bodyTouched]);
 
   useEffect(() => {
     setPreview(null);
@@ -273,7 +297,12 @@ export default function AdminCampaigns() {
               <p className="mt-3 text-xs text-muted">
                 {audience.total} captured, {audience.reachable} can be messaged on WhatsApp at all
                 {audience.total > audience.reachable ? ' (the rest ticked nothing, ticked SMS only, or asked to stop)' : ''}.
-                {' '}This campaign reaches {audience.forKind} of those {audience.reachable}
+                {' '}
+                {audience.reachable === 0
+                  ? 'Nobody is reachable yet'
+                  : audience.forKind === audience.reachable
+                    ? `This campaign reaches all ${audience.reachable} of them`
+                    : `This campaign reaches ${audience.forKind} of those ${audience.reachable}`}
                 {kind === 'birthday' ? ', because it needs a birthday' : ''}
                 {kind === 'win_back' ? `, because only they have been away longer than ${lapsedDays ?? audience.winbackDays} days` : ''}
                 {kind === 'loyalty' ? ', because only they have been captured more than once' : ''}.
@@ -294,8 +323,37 @@ export default function AdminCampaigns() {
             label="Message"
             hint="Variables: {{name}}, {{business}}, {{offer}}, {{birthday}}. Only what the customer data can fill."
           >
-            <Textarea rows={4} value={body} onChange={(e) => setBody(e.target.value)} />
+            <Textarea
+              rows={4}
+              value={body}
+              onChange={(e) => { setBodyTouched(true); setBody(e.target.value); }}
+            />
           </Field>
+
+          {suggestions.length > 0 ? (
+            <div className="rounded-xl border border-hairline bg-white p-3">
+              <p className="text-[10px] uppercase tracking-[0.12em] text-muted">
+                Suggested copy for this kind and occasion
+              </p>
+              <div className="mt-2 space-y-1.5">
+                {suggestions.map((s, i) => (
+                  <button
+                    key={`${i}-${s.slice(0, 24)}`}
+                    type="button"
+                    onClick={() => { setBodyTouched(true); setBody(s); }}
+                    className={`w-full rounded-lg border px-3 py-2 text-left text-sm transition ${
+                      body === s ? 'border-champagne bg-sand/60' : 'border-hairline hover:bg-sand/40'
+                    }`}
+                  >
+                    {s}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-2 text-xs text-muted">
+                Pick one and edit it. Nothing is saved until you save the draft, and nothing is sent.
+              </p>
+            </div>
+          ) : null}
 
           <Card className="p-4 sm:p-5">
             <div className="flex flex-wrap items-end justify-between gap-3">
