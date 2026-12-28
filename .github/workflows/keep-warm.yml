@@ -14,9 +14,11 @@
 # quietly pretending the site is awake.
 name: keep-warm
 
+# DISABLED 2026-12-28: GitHub's scheduler never fired a single scheduled run in over half an
+# hour on this repository, so the cron below was removed and the keep-warm moved to a Cloudflare
+# Worker cron (tapgrow-keep-warm, */5 * * * *), which was observed firing and returning 200.
+# Kept as a manual fallback: run it from the Actions tab when you want one ping by hand.
 on:
-  schedule:
-    - cron: '*/5 * * * *'
   workflow_dispatch:
 
 permissions: {}
