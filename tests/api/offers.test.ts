@@ -325,3 +325,90 @@ describe('the owner can find the code', () => {
     expect(res.body.count).toBe(0);
   });
 });
+
+/**
+ * The life of a ticket: it runs out, it is used once, the owner can reset it, and a dead code is
+ * never handed a scannable QR. These are the four behaviours the counter depends on and the four
+ * that were only ever driven by hand.
+ */
+describe('the life of a ticket', () => {
+  it('goes expired when its window closes, and cannot be redeemed after that', async () => {
+    const { id, slug } = await publishedBusiness('Expiry Cafe');
+    await setOffer(id, { enabled: true, percent: 20, expiryDays: 7 });
+    const first = await capture(slug);
+    expect(first.status).toBe(201);
+    const code = first.body.offer.code as string;
+    expect(first.body.offer.state).toBe('valid');
+
+    // Push the ticket past its window, the way a week passing would.
+    h.db.run('UPDATE customers SET offer_expires_at = ? WHERE business_id = ?', [
+      new Date(Date.now() - 60_000).toISOString(), id,
+    ]);
+
+    const again = await capture(slug);
+    expect(again.body.offer.code).toBe(code);
+    expect(again.body.offer.state).toBe('expired');
+
+    // And the counter cannot redeem it: the shop is told it has run out, not shown a dead code.
+    const refused = await h.agent.post('/api/businesses/redeem').send({ code });
+    expect(refused.status).toBe(400);
+    expect(String(refused.body.error?.message || '')).toMatch(/expired/i);
+  });
+
+  it('is used once: a second redemption does not redeem it again', async () => {
+    const { id, slug } = await publishedBusiness('Once Cafe');
+    await setOffer(id, { enabled: true, percent: 25, expiryDays: 7 });
+    const first = await capture(slug);
+    const code = first.body.offer.code as string;
+
+    const redeemed = await h.agent.post('/api/businesses/redeem').send({ code });
+    expect(redeemed.status).toBe(200);
+    expect(redeemed.body.ticket.state).toBe('used');
+    const usedAt = redeemed.body.ticket.redeemedAt;
+    expect(usedAt).toBeTruthy();
+
+    const second = await h.agent.post('/api/businesses/redeem').send({ code });
+    expect(second.status).toBe(200);
+    expect(second.body.ticket.state).toBe('used');
+    // The second call reports the same redemption rather than writing a new one.
+    expect(second.body.ticket.redeemedAt).toBe(usedAt);
+  });
+
+  it('gives a different code after the owner resets it', async () => {
+    const { id, slug } = await publishedBusiness('Reset Cafe');
+    await setOffer(id, { enabled: true, percent: 20, expiryDays: 7 });
+    const first = await capture(slug);
+    const code = first.body.offer.code as string;
+
+    await h.agent.post('/api/businesses/redeem').send({ code });
+    const reset = await h.agent.post('/api/businesses/redeem/reset').send({ code });
+    expect(reset.status).toBe(200);
+
+    const next = await capture(slug);
+    expect(next.body.offer.code).toBeTruthy();
+    expect(next.body.offer.code).not.toBe(code);
+    expect(next.body.offer.state).toBe('valid');
+  });
+
+  it('serves a QR for a live code and refuses a dead one', async () => {
+    const { id, slug } = await publishedBusiness('Qr Cafe');
+    await setOffer(id, { enabled: true, percent: 20, expiryDays: 7 });
+    const first = await capture(slug);
+    const code = first.body.offer.code as string;
+
+    const live = await h.agent.get(`/api/public/ticket/qr?slug=${slug}&code=${code}`);
+    expect(live.status).toBe(200);
+    expect(String(live.body.dataUrl)).toMatch(/^data:image\/png;base64,/);
+    expect(String(live.body.url)).toContain(`/app/redeem?c=${code}`);
+
+    await h.agent.post('/api/businesses/redeem').send({ code });
+    const dead = await h.agent.get(`/api/public/ticket/qr?slug=${slug}&code=${code}`);
+    expect(dead.status).toBe(400);
+
+    h.db.run('UPDATE customers SET offer_redeemed_at = NULL, offer_expires_at = ? WHERE business_id = ?', [
+      new Date(Date.now() - 60_000).toISOString(), id,
+    ]);
+    const expired = await h.agent.get(`/api/public/ticket/qr?slug=${slug}&code=${code}`);
+    expect(expired.status).toBe(400);
+  });
+});

@@ -311,6 +311,9 @@ export function publicRouter(db: Db): Router {
     if (Number(business.is_demo) === 1) throw notFound('That page is a sample.');
     const found = findTicket(db, code).find((candidate) => candidate.business.id === business.id);
     if (!found) throw notFound('That code was not found on this page.');
+    // A scannable picture of a dead code is an invitation to try it at the counter, and the ticket
+    // page already draws a dead square instead of a QR for a used or expired one.
+    if (found.ticket.state !== 'valid') throw badRequest('That code is no longer usable.');
     const url = `${env.appUrl}/app/redeem?c=${found.ticket.code}`;
     res.json({ url, dataUrl: await qrDataUrl(url, 320) });
   }));
