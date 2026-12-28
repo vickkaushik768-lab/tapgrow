@@ -23,11 +23,10 @@ export default function AdminOverview() {
             <Stat label="Payments to verify" value={data.pendingPayments} hint={`${data.verifiedPayments} verified`} />
             <Stat label="Collected" value={formatPaise(data.collectedPaise)} hint="Verified payments" />
             <Stat label="Scans" value={data.scans} hint={`${data.clicks} clicks`} />
-            <Stat label="Card orders" value={data.cardOrders} hint={`${data.openTickets} open tickets`} />
+            <Stat label="Open tickets" value={data.openTickets} hint="Support" />
           </div>
           <div className="flex flex-wrap gap-3">
             <Link to="/admin/payments?status=submitted" className="text-sm underline">Verify payments →</Link>
-            <Link to="/admin/orders" className="text-sm underline">Card orders →</Link>
             <Link to="/admin/tickets" className="text-sm underline">Support →</Link>
           </div>
         </div>

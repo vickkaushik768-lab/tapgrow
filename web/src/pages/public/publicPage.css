@@ -988,3 +988,19 @@
   letter-spacing: normal; text-transform: none; white-space: nowrap;
 }
 .pp .pp-quick--single a svg { width: 16px; height: 16px; }
+
+/* The sample page's button row is a picture of the real one, not a set of links: the demo has no
+   destinations of its own, and every seeded one led somewhere that was not ours. Inert chips, two
+   across so four fit at 390, and a line that says what they are. */
+.pp-quick--sample { grid-template-columns: repeat(2, 1fr); }
+.pp-quick--sample .pp-quick__sample {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 56px; padding: 10px 6px; cursor: default;
+  font: inherit; font-size: 12px; line-height: 1.25; font-weight: 500; color: var(--pp-ink);
+  background: color-mix(in srgb, var(--pp-ink) 4%, transparent);
+  border: 1px dashed var(--pp-line); border-radius: var(--pp-bar-radius);
+}
+.pp-quick--sample .pp-quick__sample svg { width: 18px; height: 18px; stroke: var(--pp-accent); fill: none; stroke-width: 1.7; }
+.pp-quick--sample .pp-quick__note {
+  grid-column: 1 / -1; margin: 4px 0 0; font-size: 11.5px; line-height: 1.45; color: var(--pp-muted);
+}

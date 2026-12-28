@@ -5,9 +5,13 @@ const BASE = process.env.BASE || 'http://localhost:8787';
 const SLUG = process.env.SLUG;
 
 async function login(page) {
+  if (!process.env.TG_ADMIN_EMAIL || !process.env.TG_ADMIN_PASSWORD) {
+    console.error('Set TG_ADMIN_EMAIL and TG_ADMIN_PASSWORD: this script signs in and holds no credentials of its own.');
+    process.exit(1);
+  }
   await page.goto(`${BASE}/login`, { waitUntil: 'networkidle' });
-  await page.getByLabel('Email').fill('admin@tapgrow.local');
-  await page.locator('input[type=password]').fill('TapGrow-Admin-2026');
+  await page.getByLabel('Email').fill(process.env.TG_ADMIN_EMAIL);
+  await page.locator('input[type=password]').fill(process.env.TG_ADMIN_PASSWORD);
   await page.getByRole('button', { name: /Sign in/i }).click();
   await page.waitForTimeout(2000);
 }

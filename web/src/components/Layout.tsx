@@ -327,7 +327,6 @@ export function AdminLayout() {
     { to: '/admin/businesses', label: 'Businesses', icon: 'details' },
     { to: '/admin/customers', label: 'Customers', icon: 'users' },
     { to: '/admin/payments', label: 'Payments', icon: 'subscription' },
-    { to: '/admin/orders', label: 'Card Orders', icon: 'orders' },
     { to: '/admin/users', label: 'Users', icon: 'users' },
     { to: '/admin/tickets', label: 'Support', icon: 'help' },
     { to: '/admin/feedback', label: 'Feedback', icon: 'page' },

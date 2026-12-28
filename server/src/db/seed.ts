@@ -1,4 +1,4 @@
-import { addDays, nowIso, qrCodeValue, slugify, uuid } from '../lib/ids';
+import { addDays, nowIso, qrCodeValue, randomPassword, slugify, uuid } from '../lib/ids';
 import { hashPassword } from '../lib/password';
 import type { Db } from './index';
 
@@ -7,6 +7,11 @@ const id = () => uuid();
 /** Demo data is flagged is_demo = 1 and only shown on the public sample page. */
 export function seedDemo(db: Db, opts: { adminEmail?: string; adminPassword?: string } = {}) {
   const t = nowIso();
+  // Never a literal default password in the source tree. The operator's own ADMIN_PASSWORD wins;
+  // failing that a random one is generated and printed once to this process's log so a fresh local
+  // install can still sign in.
+  const suppliedAdminPassword = opts.adminPassword || process.env.ADMIN_PASSWORD || '';
+  const adminPassword = suppliedAdminPassword || randomPassword();
   const existing = db.get("SELECT id FROM profiles WHERE role = 'admin' LIMIT 1");
   let adminId = existing?.id as string | undefined;
   if (!adminId) {
@@ -14,8 +19,12 @@ export function seedDemo(db: Db, opts: { adminEmail?: string; adminPassword?: st
     db.run(
       `INSERT INTO profiles (id, email, password_hash, full_name, role, email_verified, created_at, updated_at)
        VALUES (?, ?, ?, ?, 'admin', 1, ?, ?)`,
-      [adminId, opts.adminEmail || 'admin@tapgrow.local', hashPassword(opts.adminPassword || 'TapGrow-Admin-2026'), 'TapGrow Admin', t, t],
+      [adminId, opts.adminEmail || 'admin@tapgrow.local', hashPassword(adminPassword), 'TapGrow Admin', t, t],
     );
+  }
+
+  if (!existing && !suppliedAdminPassword) {
+    console.log(`[seed] no ADMIN_PASSWORD was set: the admin account was created with the generated password below. Set ADMIN_PASSWORD to choose your own.\n[seed] admin password: ${adminPassword}`);
   }
 
   const demoBusinesses = [
@@ -63,9 +72,11 @@ export function seedDemo(db: Db, opts: { adminEmail?: string; adminPassword?: st
     db.run('INSERT INTO qr_codes (id, business_id, code, status, created_at) VALUES (?, ?, ?, ?, ?)', [
       id(), bId, qrCodeValue(), 'active', t,
     ]);
+    // No WhatsApp destination on the sample business. The demo phone number is made up, so the
+    // button opened a chat with whoever really owns that number: the same defect as the dead review
+    // and Instagram links, and worse, because it reaches a stranger.
     const dests = [
       demo.google ? { kind: 'google_review', label: 'Leave a Google review', url: demo.google } : null,
-      { kind: 'whatsapp', label: 'WhatsApp us', url: `https://wa.me/${(demo.phone || '').replace(/[^\d]/g, '')}` },
       demo.website ? { kind: 'website', label: 'Website', url: demo.website } : null,
     ].filter(Boolean) as { kind: string; label: string; url: string }[];
     dests.forEach((d, i) =>

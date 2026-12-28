@@ -31,16 +31,17 @@ describe('identifiers', () => {
 });
 
 describe('passwords', () => {
+  const sample = `Sample-${Math.random().toString(36).slice(2)}-1`;
   it('hashes and verifies', () => {
-    const hash = hashPassword('Sunrise-Pass-2026');
+    const hash = hashPassword(sample);
     expect(hash).not.toContain('Sunrise');
-    expect(verifyPassword('Sunrise-Pass-2026', hash)).toBe(true);
+    expect(verifyPassword(sample, hash)).toBe(true);
     expect(verifyPassword('wrong', hash)).toBe(false);
   });
   it('rejects weak passwords', () => {
     expect(passwordProblems('short').length).toBeGreaterThan(0);
     expect(passwordProblems('password1234').length).toBeGreaterThan(0);
-    expect(passwordProblems('Sunrise-Pass-2026')).toEqual([]);
+    expect(passwordProblems(sample)).toEqual([]);
   });
 });
 

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { makeHarness, registerUser, type Harness } from '../helpers';
+import { makeHarness, registerUser, TEST_PASSWORD, TEST_NEW_PASSWORD, type Harness } from '../helpers';
 
 /**
  * The session a request carries.
@@ -22,7 +22,7 @@ beforeEach(() => {
 async function signedIn() {
   seq += 1;
   const email = `session${seq}@example.com`;
-  const res = await h.agent.post('/api/auth/register').send({ email, password: 'Sunrise-Pass-2026', fullName: 'Test Owner' });
+  const res = await h.agent.post('/api/auth/register').send({ email, password: TEST_PASSWORD, fullName: 'Test Owner' });
   expect(res.status).toBe(201);
   return { email, token: res.body.token as string };
 }
@@ -94,7 +94,7 @@ describe('session token', () => {
     const bare = request(h.app);
     const changed = await bare.post('/api/auth/change-password')
       .set('Authorization', `Bearer ${token}`)
-      .send({ currentPassword: 'Sunrise-Pass-2026', newPassword: 'Evening-Pass-2026' });
+      .send({ currentPassword: TEST_PASSWORD, newPassword: TEST_NEW_PASSWORD });
     expect(changed.status).toBe(200);
     const me = await request(h.app).get('/api/auth/me').set('Authorization', `Bearer ${token}`);
     expect(me.body.user ?? null).toBeNull();

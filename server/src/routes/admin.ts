@@ -8,7 +8,6 @@ import { nowIso, uuid } from '../lib/ids';
 import { audit } from '../lib/audit';
 import { integrationStatus } from '../env';
 import { refreshEntitlement, verifyPayment, rejectPayment, markPaidByAdmin, getPlan } from '../services/subscription';
-import { cardArtworkPdf, qrUrl } from '../services/qr';
 import { notify } from '../services/notifications';
 import { resolveUpiVpa } from '../services/payments/upi';
 import { customerStats, customersCsv, listCustomers, listWithdrawals, restoreCustomer } from '../services/customers';
@@ -49,7 +48,6 @@ export function adminRouter(db: Db): Router {
       collectedPaise: Number(db.get("SELECT COALESCE(SUM(amount_paise),0) AS c FROM payments WHERE status = 'verified'")?.c ?? 0),
       scans: one('SELECT COUNT(*) AS c FROM scan_events'),
       clicks: one('SELECT COUNT(*) AS c FROM click_events'),
-      cardOrders: one('SELECT COUNT(*) AS c FROM card_orders'),
       openTickets: one("SELECT COUNT(*) AS c FROM support_tickets WHERE status != 'resolved'"),
     });
   }));
@@ -95,7 +93,6 @@ export function adminRouter(db: Db): Router {
       subscription: db.get('SELECT * FROM subscriptions WHERE business_id = ?', [req.params.businessId]),
       entitlement: refreshEntitlement(db, req.params.businessId),
       payments: db.all('SELECT * FROM payments WHERE business_id = ? ORDER BY created_at DESC', [req.params.businessId]),
-      cardOrders: db.all('SELECT * FROM card_orders WHERE business_id = ? ORDER BY created_at DESC', [req.params.businessId]),
       destinations: db.all('SELECT * FROM destinations WHERE business_id = ? ORDER BY position', [req.params.businessId]),
     });
   }));
@@ -191,114 +188,6 @@ export function adminRouter(db: Db): Router {
       });
     }
     res.json({ payment });
-  }));
-
-  router.get('/card-orders', asyncHandler((_req, res) => {
-    const rows = db.all(
-      `SELECT o.*, b.name AS business_name, b.category, s.name AS supplier_name, q.code AS qr_code
-         FROM card_orders o JOIN businesses b ON b.id = o.business_id
-         LEFT JOIN suppliers s ON s.id = o.supplier_id
-         LEFT JOIN qr_codes q ON q.business_id = o.business_id
-        ORDER BY o.created_at DESC LIMIT 200`,
-    );
-    res.json({
-      orders: rows.map((o) => ({
-        id: o.id, businessId: o.business_id, businessName: o.business_name, category: o.category, status: o.status,
-        recipientName: o.recipient_name, phone: o.phone, addressLine1: o.address_line1, addressLine2: o.address_line2,
-        city: o.city, state: o.state, pincode: o.pincode, supplierId: o.supplier_id, supplierName: o.supplier_name,
-        qrCode: o.qr_code, trackingCarrier: o.tracking_carrier, trackingNumber: o.tracking_number,
-        createdAt: o.created_at, dispatchedAt: o.dispatched_at, deliveredAt: o.delivered_at,
-        allowedNext: ORDER_FLOW[o.status as string] ?? [],
-      })),
-    });
-  }));
-
-  router.patch('/card-orders/:orderId', asyncHandler((req, res) => {
-    const input = z
-      .object({
-        status: z.enum(['pending', 'confirmed', 'artwork_generated', 'manufacturing', 'quality_check', 'dispatched', 'delivered', 'canceled']).optional(),
-        supplierId: z.string().uuid().nullable().optional(),
-        trackingCarrier: z.string().trim().max(80).nullable().optional(),
-        trackingNumber: z.string().trim().max(80).nullable().optional(),
-        notes: z.string().trim().max(500).nullable().optional(),
-      })
-      .parse(req.body);
-    const order = db.get('SELECT * FROM card_orders WHERE id = ?', [req.params.orderId]);
-    if (!order) throw notFound('Order not found.');
-    const now = nowIso();
-    if (input.status && input.status !== order.status) {
-      const allowed = ORDER_FLOW[order.status as string] ?? [];
-      if (!allowed.includes(input.status)) {
-        throw conflict(`Cannot move an order from ${order.status} to ${input.status}. Allowed: ${allowed.join(', ') || 'none'}.`);
-      }
-      db.run('UPDATE card_orders SET status = ?, updated_at = ? WHERE id = ?', [input.status, now, order.id]);
-      if (input.status === 'dispatched') db.run('UPDATE card_orders SET dispatched_at = ? WHERE id = ?', [now, order.id]);
-      if (input.status === 'delivered') db.run('UPDATE card_orders SET delivered_at = ? WHERE id = ?', [now, order.id]);
-      const owner = db.get('SELECT owner_id FROM businesses WHERE id = ?', [order.business_id]);
-      if (owner?.owner_id) {
-        notify(db, {
-          profileId: owner.owner_id as string, businessId: order.business_id as string, kind: 'card_order_status',
-          title: `Card order: ${String(input.status).replace('_', ' ')}`,
-        });
-      }
-    }
-    if (input.supplierId !== undefined) db.run('UPDATE card_orders SET supplier_id = ?, updated_at = ? WHERE id = ?', [input.supplierId, now, order.id]);
-    if (input.trackingCarrier !== undefined) db.run('UPDATE card_orders SET tracking_carrier = ?, updated_at = ? WHERE id = ?', [input.trackingCarrier, now, order.id]);
-    if (input.trackingNumber !== undefined) db.run('UPDATE card_orders SET tracking_number = ?, updated_at = ? WHERE id = ?', [input.trackingNumber, now, order.id]);
-    if (input.notes !== undefined) db.run('UPDATE card_orders SET notes = ?, updated_at = ? WHERE id = ?', [input.notes, now, order.id]);
-    audit(db, {
-      actorId: req.user!.id, actorEmail: req.user!.email, action: 'card_order.updated', entityType: 'card_order',
-      entityId: order.id as string, businessId: order.business_id as string, metadata: input as Record<string, unknown>,
-    });
-    res.json({ order: db.get('SELECT * FROM card_orders WHERE id = ?', [order.id]) });
-  }));
-
-  router.get('/card-orders/:orderId/export', asyncHandler((req, res) => {
-    const order = db.get('SELECT * FROM card_orders WHERE id = ?', [req.params.orderId]);
-    if (!order) throw notFound('Order not found.');
-    const business = db.get('SELECT * FROM businesses WHERE id = ?', [order.business_id])!;
-    const qr = db.get('SELECT * FROM qr_codes WHERE business_id = ?', [order.business_id]);
-    if (!qr) throw badRequest('This business has no QR code.');
-    const supplier = order.supplier_id ? db.get('SELECT * FROM suppliers WHERE id = ?', [order.supplier_id]) : null;
-    res.json({
-      productionExport: {
-        orderId: order.id,
-        generatedAt: nowIso(),
-        businessName: business.name,
-        businessCategory: business.category,
-        logoUrl: business.logo_url,
-        qrCode: qr.code,
-        publicQrUrl: qrUrl(qr.code as string),
-        quantity: 1,
-        printDimensions: '105 x 148 mm (A6), 3 mm bleed, 300 dpi minimum',
-        manufacturingInstructions: [
-          'Matte black 350 gsm card, 3 mm bleed, champagne foil border.',
-          'Print the QR at no less than 58 x 58 mm with a 4-module quiet zone.',
-          'Keep the QR dark (#0B0B0C) on white; do not tint or overlay it.',
-          'Do not regenerate or replace the QR: this code is permanent for the business.',
-        ],
-        shipTo: {
-          name: order.recipient_name, phone: order.phone, addressLine1: order.address_line1,
-          addressLine2: order.address_line2, city: order.city, state: order.state, pincode: order.pincode,
-        },
-        supplier: supplier ? { name: supplier.name, email: supplier.contact_email, phone: supplier.contact_phone } : null,
-      },
-    });
-  }));
-
-  router.get('/card-orders/:orderId/artwork.pdf', asyncHandler(async (req, res) => {
-    const order = db.get('SELECT * FROM card_orders WHERE id = ?', [req.params.orderId]);
-    if (!order) throw notFound('Order not found.');
-    const business = db.get('SELECT * FROM businesses WHERE id = ?', [order.business_id])!;
-    const qr = db.get('SELECT * FROM qr_codes WHERE business_id = ?', [order.business_id]);
-    if (!qr) throw badRequest('This business has no QR code.');
-    const pdf = await cardArtworkPdf({
-      businessName: business.name as string, category: business.category as string,
-      code: qr.code as string, publicUrl: qrUrl(qr.code as string),
-    });
-    res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="tapgrow-artwork-${qr.code}.pdf"`);
-    res.send(pdf);
   }));
 
   router.get('/suppliers', asyncHandler((_req, res) => {

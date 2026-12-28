@@ -7,7 +7,7 @@ import { asyncHandler } from '../lib/http';
 import { nowIso, uuid } from '../lib/ids';
 import { audit } from '../lib/audit';
 import {
-  businessInputSchema, cardOrderSchema, destinationSchema, upiReferenceSchema, externalUrl,
+  businessInputSchema, destinationSchema, upiReferenceSchema, externalUrl,
 } from '../lib/validate';
 import {
   assertUniqueName, businessSummary, createBusiness, setPublished, updateBusiness,
@@ -136,7 +136,6 @@ export function businessRouter(db: Db): Router {
     const page = db.get('SELECT * FROM landing_pages WHERE business_id = ?', [businessId]);
     const destinations = db.all('SELECT * FROM destinations WHERE business_id = ? ORDER BY position, created_at', [businessId]);
     const entitlement = refreshEntitlement(db, businessId);
-    const order = db.get('SELECT * FROM card_orders WHERE business_id = ? ORDER BY created_at DESC LIMIT 1', [businessId]);
     const menuImages = listMenuImages(db, businessId);
     return {
       business: {
@@ -167,12 +166,6 @@ export function businessRouter(db: Db): Router {
         ...readSettings(business),
         preview: offerWording(business.name as string, readSettings(business).percent, wordsFor(worldForRow(business)).offer).text,
       },
-      cardOrder: order
-        ? {
-            id: order.id, status: order.status, createdAt: order.created_at, trackingCarrier: order.tracking_carrier,
-            trackingNumber: order.tracking_number, city: order.city, pincode: order.pincode,
-          }
-        : null,
     };
   };
 
@@ -524,50 +517,6 @@ export function businessRouter(db: Db): Router {
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${payment.invoice_no || 'tapgrow-receipt'}.pdf"`);
     res.send(pdf);
-  }));
-
-  router.get('/:businessId/card-orders', requireBusiness(db), asyncHandler((req, res) => {
-    const orders = db.all('SELECT * FROM card_orders WHERE business_id = ? ORDER BY created_at DESC', [req.params.businessId]);
-    res.json({
-      orders: orders.map((o) => ({
-        id: o.id, status: o.status, recipientName: o.recipient_name, phone: o.phone, addressLine1: o.address_line1,
-        addressLine2: o.address_line2, city: o.city, state: o.state, pincode: o.pincode,
-        trackingCarrier: o.tracking_carrier, trackingNumber: o.tracking_number, createdAt: o.created_at,
-        dispatchedAt: o.dispatched_at, deliveredAt: o.delivered_at,
-      })),
-    });
-  }));
-
-  router.post('/:businessId/card-orders', requireBusiness(db), entitled, asyncHandler((req, res) => {
-    const input = cardOrderSchema.parse(req.body);
-    const open = db.get(
-      "SELECT id FROM card_orders WHERE business_id = ? AND status NOT IN ('delivered','canceled')",
-      [req.params.businessId],
-    );
-    if (open) throw conflict('A card order for this business is already in progress.');
-    const qr = db.get('SELECT * FROM qr_codes WHERE business_id = ?', [req.params.businessId]);
-    if (!qr) throw notFound('Generate the QR before ordering a card.');
-    const now = nowIso();
-    const id = uuid();
-    db.run(
-      `INSERT INTO card_orders (id, business_id, status, recipient_name, phone, address_line1, address_line2, city, state, pincode, notes, created_at, updated_at)
-       VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [id, req.params.businessId, input.recipientName, input.phone, input.addressLine1, input.addressLine2 ?? null,
-        input.city, input.state, input.pincode, input.notes ?? null, now, now],
-    );
-    db.run(
-      `INSERT INTO card_order_items (id, order_id, business_id, qr_code_id, quantity, artwork_version, created_at)
-       VALUES (?, ?, ?, ?, 1, 1, ?)`,
-      [uuid(), id, req.params.businessId, qr.id, now],
-    );
-    audit(db, {
-      actorId: req.user!.id, actorEmail: req.user!.email, action: 'card_order.created', entityType: 'card_order',
-      entityId: id, businessId: req.params.businessId, metadata: { city: input.city, pincode: input.pincode },
-    });
-    notifyAdmins(db, {
-      businessId: req.params.businessId, kind: 'card_order_created', title: 'A physical card order needs handling',
-    });
-    res.status(201).json({ order: db.get('SELECT * FROM card_orders WHERE id = ?', [id]) });
   }));
 
   router.get('/:businessId/menu-images', requireBusiness(db), asyncHandler((req, res) => {

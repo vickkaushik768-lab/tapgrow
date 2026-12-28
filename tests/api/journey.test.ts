@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { ADMIN, createBusiness, makeHarness, registerUser, type Harness } from '../helpers';
+import { ADMIN, createBusiness, makeHarness, registerUser, TEST_PASSWORD, TEST_NEW_PASSWORD, type Harness } from '../helpers';
 
 const PNG_1PX =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8AAAwAB/gEBhLuhAAAAAElFTkSuQmCC';
@@ -32,7 +32,9 @@ describe('public site', () => {
     const demo = await h.agent.get('/api/public/demo');
     expect(demo.status).toBe(200);
     expect(demo.body.business.name).toBe('Royal Cafe');
-    expect(demo.body.destinations.length).toBeGreaterThan(0);
+    // The sample business carries no destinations on purpose: every seeded one led somewhere that
+    // is not ours, a dead review page, an unregistered Instagram, or a WhatsApp chat with a stranger.
+    expect(demo.body.destinations).toHaveLength(0);
   });
 });
 
@@ -300,46 +302,6 @@ describe('UPI payments', () => {
   });
 });
 
-describe('physical card workflow', () => {
-  it('orders a card, exports artwork and moves through the allowed statuses only', async () => {
-    await registerUser(h.agent, 'card@example.com');
-    const created = await createBusiness(h.agent, 'Card Cafe');
-    const id = created.business.id;
-    await h.agent.post(`/api/businesses/${id}/billing/trial`).send({});
-
-    const badPincode = await h.agent.post(`/api/businesses/${id}/card-orders`).send({
-      recipientName: 'Vicky Kaushal', phone: '9876500123', addressLine1: '12 Boring Road', city: 'Patna', state: 'Bihar', pincode: '12',
-    });
-    expect(badPincode.status).toBe(400);
-
-    const order = await h.agent.post(`/api/businesses/${id}/card-orders`).send({
-      recipientName: 'Vicky Kaushal', phone: '9876500123', addressLine1: '12 Boring Road', city: 'Patna', state: 'Bihar', pincode: '800001',
-    });
-    expect(order.status).toBe(201);
-    expect(order.body.order.status).toBe('pending');
-
-    const duplicate = await h.agent.post(`/api/businesses/${id}/card-orders`).send({
-      recipientName: 'Vicky Kaushal', phone: '9876500123', addressLine1: '12 Boring Road', city: 'Patna', state: 'Bihar', pincode: '800001',
-    });
-    expect(duplicate.status).toBe(409);
-
-    const admin = request.agent(h.app);
-    await admin.post('/api/auth/login').send(ADMIN);
-    const skip = await admin.patch(`/api/admin/card-orders/${order.body.order.id}`).send({ status: 'delivered' });
-    expect(skip.status).toBe(409);
-
-    for (const status of ['confirmed', 'artwork_generated', 'manufacturing', 'quality_check', 'dispatched', 'delivered']) {
-      const res = await admin.patch(`/api/admin/card-orders/${order.body.order.id}`).send({ status });
-      expect(res.status, status).toBe(200);
-    }
-    const artwork = await binaryGet(admin, `/api/admin/card-orders/${order.body.order.id}/artwork.pdf`);
-    expect(artwork.body.subarray(0, 5).toString()).toBe('%PDF-');
-    const exported = await admin.get(`/api/admin/card-orders/${order.body.order.id}/export`);
-    expect(exported.body.productionExport.qrCode).toBe(created.qr.code);
-    expect(exported.body.productionExport.quantity).toBe(1);
-  });
-});
-
 describe('admin panel', () => {
   it('is closed to ordinary users and open to an administrator', async () => {
     await registerUser(h.agent, 'notadmin@example.com');
@@ -389,7 +351,7 @@ describe('auth', () => {
     const weak = await h.agent.post('/api/auth/register').send({ email: 'weak@example.com', password: 'short', fullName: 'Weak One' });
     expect(weak.status).toBe(400);
     await registerUser(h.agent, 'dup@example.com');
-    const dup = await request(h.app).post('/api/auth/register').send({ email: 'dup@example.com', password: 'Sunrise-Pass-2026', fullName: 'Dup' });
+    const dup = await request(h.app).post('/api/auth/register').send({ email: 'dup@example.com', password: TEST_PASSWORD, fullName: 'Dup' });
     expect(dup.status).toBe(409);
   });
 
@@ -399,13 +361,13 @@ describe('auth', () => {
     expect(req.status).toBe(200);
     const mail = h.db.get("SELECT body FROM email_outbox WHERE kind = 'password_reset' ORDER BY created_at DESC LIMIT 1");
     const token = /token=([A-Za-z0-9_-]+)/.exec(mail!.body as string)![1];
-    const confirm = await request(h.app).post('/api/auth/password-reset/confirm').send({ token, password: 'New-Sunrise-2026' });
+    const confirm = await request(h.app).post('/api/auth/password-reset/confirm').send({ token, password: TEST_NEW_PASSWORD });
     expect(confirm.status).toBe(200);
-    const oldLogin = await request(h.app).post('/api/auth/login').send({ email: 'reset@example.com', password: 'Sunrise-Pass-2026' });
+    const oldLogin = await request(h.app).post('/api/auth/login').send({ email: 'reset@example.com', password: TEST_PASSWORD });
     expect(oldLogin.status).toBe(401);
-    const newLogin = await request(h.app).post('/api/auth/login').send({ email: 'reset@example.com', password: 'New-Sunrise-2026' });
+    const newLogin = await request(h.app).post('/api/auth/login').send({ email: 'reset@example.com', password: TEST_NEW_PASSWORD });
     expect(newLogin.status).toBe(200);
-    const reused = await request(h.app).post('/api/auth/password-reset/confirm').send({ token, password: 'Another-Pass-2026' });
+    const reused = await request(h.app).post('/api/auth/password-reset/confirm').send({ token, password: `${TEST_NEW_PASSWORD}-reuse` });
     expect(reused.status).toBe(400);
   });
 
@@ -715,11 +677,6 @@ describe('section 7 security checks', () => {
     const mine = await createBusiness(h.agent, 'Isolation Cafe A');
     const id = mine.business.id as string;
     await h.agent.post(`/api/businesses/${id}/billing/trial`).send({});
-    const order = await h.agent.post(`/api/businesses/${id}/card-orders`).send({
-      recipientName: 'Vicky Kaushal', phone: '919876500123', line1: '12 Boring Road', city: 'Patna', state: 'Bihar', pincode: '800001',
-    });
-    expect([201, 400]).toContain(order.status);
-
     const stranger = request.agent(h.app);
     await registerUser(stranger as any, 'owner-b@example.com');
 
@@ -731,7 +688,6 @@ describe('section 7 security checks', () => {
       `/api/businesses/${id}/feedback`,
       `/api/businesses/${id}/tickets`,
       `/api/businesses/${id}/billing`,
-      `/api/businesses/${id}/card-orders`,
       `/api/businesses/${id}/destinations`,
       `/api/businesses/${id}/qr.png`,
     ];
@@ -745,9 +701,6 @@ describe('section 7 security checks', () => {
       stranger.post(`/api/businesses/${id}/publish`).send({ published: false }),
       stranger.post(`/api/businesses/${id}/billing/trial`).send({}),
       stranger.post(`/api/businesses/${id}/referrals/apply-credit`).send({}),
-      stranger.post(`/api/businesses/${id}/card-orders`).send({
-        recipientName: 'X', phone: '919876500000', line1: 'Y', city: 'Patna', state: 'Bihar', pincode: '800001',
-      }),
     ];
     for (const pending of writes) {
       const res = await pending;
@@ -780,7 +733,7 @@ describe('section 7 security checks', () => {
 });
 
 describe('signing in after signing up', () => {
-  const password = 'Sunrise-Pass-2026';
+  const password = TEST_PASSWORD;
 
   it('signs up, throws the session away, and signs in again', async () => {
     const email = 'comeback@example.com';
@@ -806,7 +759,7 @@ describe('signing in after signing up', () => {
     const email = 'wrongpass@example.com';
     await registerUser(h.agent, email, password);
     const reopened = request.agent(h.app);
-    const res = await reopened.post('/api/auth/login').send({ email, password: 'Not-The-Password-1' });
+    const res = await reopened.post('/api/auth/login').send({ email, password: `${TEST_PASSWORD}-wrong` });
     expect(res.status).toBe(401);
     expect(res.body.error.message).toBe('Email or password is incorrect.');
   });

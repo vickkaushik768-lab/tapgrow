@@ -2,6 +2,15 @@ import { randomBytes, randomUUID, createHash } from 'node:crypto';
 
 export const uuid = (): string => randomUUID();
 
+/** A generated password for a freshly seeded admin when the operator has not supplied one. */
+export function randomPassword(length = 20): string {
+  const alphabet = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = randomBytes(length);
+  let out = '';
+  for (let i = 0; i < length; i++) out += alphabet[bytes[i] % alphabet.length];
+  return `${out}9!Aa`;
+}
+
 /** QR public identifier: unguessable, URL-safe, unambiguous alphabet (no 0/O/1/I). */
 const QR_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export function qrCodeValue(length = 9): string {

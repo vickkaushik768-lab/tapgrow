@@ -88,6 +88,18 @@ function photoFor(world: string, businessId: string, slug: string): string {
 const DISPLAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
 
 const QUICK_KINDS = ['google_review', 'whatsapp', 'phone'];
+/**
+ * The sample page shows the shape of a real page's button row without sending anyone anywhere.
+ * Its own destinations are gone (they pointed at a dead review page, an unregistered Instagram and
+ * somebody else's phone), so these are drawn as inert chips and labelled as samples: the prospect
+ * sees what their page will carry, and no tap leaves the page.
+ */
+const SAMPLE_ACTIONS = [
+  { kind: 'google_review', label: 'Leave a review' },
+  { kind: 'instagram', label: 'Instagram' },
+  { kind: 'whatsapp', label: 'WhatsApp' },
+  { kind: 'website', label: 'Website' },
+];
 const QUICK_LABEL: Record<string, string> = {
   google_review: 'Leave a review',
   whatsapp: 'WhatsApp',
@@ -541,6 +553,18 @@ export default function BusinessPage({ demo = false }: { demo?: boolean }) {
                   </a>
                 ))}
               </nav>
+            ) : data.business.isDemo ? (
+              <div className="pp-quick pp-quick--sample" aria-label="Sample buttons, not live on this page">
+                {SAMPLE_ACTIONS.map((s) => (
+                  <span key={s.kind} className="pp-quick__sample" aria-disabled="true">
+                    <Glyph name={s.kind} />
+                    {s.label}
+                  </span>
+                ))}
+                <p className="pp-quick__note">
+                  Sample buttons. On your own page these open your Google review, Instagram, WhatsApp and website.
+                </p>
+              </div>
             ) : null}
           </section>
         ) : null}

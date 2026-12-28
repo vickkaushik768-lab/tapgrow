@@ -10,7 +10,7 @@ const steps = [
 ];
 
 const features = [
-  { title: 'One permanent QR', body: 'Your code points at TapGrow, not at Instagram. Change any destination and the printed card keeps working.' },
+  { title: 'One permanent QR', body: 'Your code points at TapGrow, not at Instagram. Change any destination and the printed code keeps working.' },
   { title: 'A page of your own', body: 'Category-aware layouts for cafes, salons, clinics, gyms and shops. Your logo, your colours, your links.' },
   { title: 'Google reviews, done properly', body: 'The button opens the real review flow. No five-star preselection, no filtered customers, no fake text.' },
   { title: 'Honest analytics', body: 'Every scan and tap comes from a recorded event. If nothing happened, the dashboard shows nothing.' },
@@ -46,7 +46,7 @@ export default function Home() {
             <div className="relative rounded-[1.6rem] bg-ink p-6 shadow-lift ring-1 ring-champagne/30">
               <div className="flex items-center justify-between">
                 <p className="text-[0.6rem] uppercase tracking-brand text-champagne">TapGrow</p>
-                <p className="text-[0.55rem] uppercase tracking-[0.2em] text-cream/35">Member card</p>
+                <p className="text-[0.55rem] uppercase tracking-[0.2em] text-cream/35">Your QR, printed</p>
               </div>
               <div className="mt-6 rounded-xl bg-cream p-4">
                 <img src="/api/public/demo/qr.png" alt="Sample TapGrow QR code" className="mx-auto h-44 w-44" />
@@ -57,7 +57,7 @@ export default function Home() {
                 <p className="mt-3 text-xs text-cream/50">Scan to see our page, reviews and contact</p>
               </div>
             </div>
-            <p className="mt-4 text-center text-[0.7rem] text-muted">The sample card above really scans. Try it with your phone.</p>
+            <p className="mt-4 text-center text-[0.7rem] text-muted">This is the QR you print and put on your counter. It really scans: try it with your phone.</p>
           </div>
         </div>
       </section>

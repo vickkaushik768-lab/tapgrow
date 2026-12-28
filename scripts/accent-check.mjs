@@ -13,7 +13,7 @@ const say = (name, pass, detail = '') => {
 
 const login = await fetch(`${BASE}/api/auth/login`, {
   method: 'POST', headers: { 'content-type': 'application/json' },
-  body: JSON.stringify({ email: 'demo-owner@example.com', password: 'Sunrise-Pass-2026' }),
+  body: JSON.stringify({ email: process.env.TG_OWNER_EMAIL, password: process.env.TG_OWNER_PASSWORD }),
 });
 const cookies = login.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
 if (!login.ok) console.log('login body:', await login.text());

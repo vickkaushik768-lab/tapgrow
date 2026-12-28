@@ -13,7 +13,7 @@ function envValue(key: string): string {
 }
 
 const stamp = Date.now();
-const OWNER = { email: `owner.${stamp}@example.com`, password: 'Sunrise-Pass-2026', name: 'Vicky Kaushik' };
+const OWNER = { email: `owner.${stamp}@example.com`, password: process.env.TG_TEST_PASSWORD || `Owner-${stamp}-${Math.random().toString(36).slice(2)}`, name: 'Vicky Kaushal' };
 const BUSINESS = 'Boring Road Coffee House';
 
 test.describe.configure({ mode: 'serial' });

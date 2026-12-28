@@ -46,7 +46,7 @@ export interface CardArtworkInput {
   publicUrl: string;
 }
 
-/** Print-ready A6 artwork for the one standard physical card: 105 x 148 mm. */
+/** Print-ready A6 sheet for the business's own QR code: 105 x 148 mm, dark code on white. */
 export async function cardArtworkPdf(input: CardArtworkInput): Promise<Buffer> {
   const doc = await PDFDocument.create();
   doc.setTitle(`${pdfSafe(input.businessName)} - TapGrow card artwork`);

@@ -3,8 +3,17 @@
 const { chromium } = require('playwright');
 
 const BASE = process.env.BASE || 'http://localhost:8787';
-const OWNER = { email: 'demo-owner@example.com', password: 'Sunrise-Pass-2026' };
-const ADMIN = { email: 'admin@tapgrow.local', password: 'TapGrow-Admin-2026' };
+const OWNER = { email: process.env.TG_OWNER_EMAIL, password: process.env.TG_OWNER_PASSWORD };
+if (!OWNER.email || !OWNER.password) {
+  console.error('Set TG_OWNER_EMAIL and TG_OWNER_PASSWORD: this script signs in as the owner and holds no credentials of its own.');
+  process.exit(1);
+}
+const ADMIN = { email: process.env.TG_ADMIN_EMAIL, password: process.env.TG_ADMIN_PASSWORD };
+if (!ADMIN.email || !ADMIN.password) {
+  console.error('Set TG_ADMIN_EMAIL and TG_ADMIN_PASSWORD: this script signs in as the administrator and holds no credentials of its own.');
+  process.exit(1);
+}
+
 
 const results = [];
 function check(name, pass, detail = '') {
