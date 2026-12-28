@@ -4,8 +4,8 @@ import { Button, SectionHeading } from '../../components/ui';
 
 const steps = [
   { n: '01', title: 'Create your profile', body: 'Name, category, logo, and the links your customers actually want: reviews, Instagram, WhatsApp, website, menu.' },
-  { n: '02', title: 'Generate your QR', body: 'One permanent code, one page of your own. Edit a link any time; the card in your shop never has to be reprinted.' },
-  { n: '03', title: 'Place the card', body: 'A standard premium card sits at your counter. Customers scan it with the camera they already have.' },
+  { n: '02', title: 'Generate your QR', body: 'One permanent code, one page of your own. Edit a link any time; the code you printed never has to be replaced.' },
+  { n: '03', title: 'Put your QR where they look', body: 'Download the code and put it where customers already stop: the counter, the till, the door, the menu. They scan it with the camera they already have.' },
   { n: '04', title: 'Watch what works', body: 'Scans and button taps counted per day, per device, per destination. No invented numbers.' },
 ];
 
@@ -15,7 +15,7 @@ const features = [
   { title: 'Google reviews, done properly', body: 'The button opens the real review flow. No five-star preselection, no filtered customers, no fake text.' },
   { title: 'Honest analytics', body: 'Every scan and tap comes from a recorded event. If nothing happened, the dashboard shows nothing.' },
   { title: 'WhatsApp in one tap', body: 'Customers land on your chat with one tap instead of hunting for your number.' },
-  { title: 'One card, included', body: 'A single standard premium display card ships with your subscription. No upsells, no variants.' },
+  { title: 'Your QR, print-ready', body: 'Download your code as a PNG, an SVG or a print-ready PDF and put it wherever your customers look. Nothing to order, nothing to wait for.' },
 ];
 
 export default function Home() {
@@ -27,7 +27,7 @@ export default function Home() {
             <p className="eyebrow">For Indian businesses · ₹999 a month</p>
             <h1 className="display-1 mt-5 text-balance">Turn Every Scan Into a Customer Connection.</h1>
             <p className="mt-6 max-w-xl text-[1.05rem] leading-relaxed text-muted">
-              One smart QR card for your business. Let customers discover your reviews, social media, website and contact details through one premium digital experience.
+              One QR code for your business. Customers scan it and land on a single page with your reviews, social media, website and contact details.
             </p>
             <div className="mt-9 flex flex-col gap-3 sm:flex-row">
               <Link to="/register"><Button size="lg" className="w-full sm:w-auto">Start 7-Day Free Trial</Button></Link>
@@ -36,7 +36,7 @@ export default function Home() {
             <div className="mt-7 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-muted">
               <span className="flex items-center gap-2"><span className="h-1 w-1 rounded-full bg-champagne" /> Seven days free</span>
               <span className="flex items-center gap-2"><span className="h-1 w-1 rounded-full bg-champagne" /> ₹999/month after</span>
-              <span className="flex items-center gap-2"><span className="h-1 w-1 rounded-full bg-champagne" /> One card included</span>
+              <span className="flex items-center gap-2"><span className="h-1 w-1 rounded-full bg-champagne" /> Print your QR yourself</span>
               <span className="flex items-center gap-2"><span className="h-1 w-1 rounded-full bg-champagne" /> Cancel any time</span>
             </div>
           </div>
@@ -104,7 +104,7 @@ export default function Home() {
       <section className="container-page py-20 sm:py-24">
         <div className="grid items-center gap-12 lg:grid-cols-2">
           <div>
-            <SectionHeading eyebrow="See it working" title="This is what your customer sees." subtitle="A real, live sample page. Scan the card, tap a button, and watch the dashboard count it." />
+            <SectionHeading eyebrow="See it working" title="This is what your customer sees." subtitle="A real, live sample page. Scan the code, tap a button, and watch the dashboard count it." />
             <ul className="mt-8 space-y-3 text-sm text-ink/70">
               {['Your logo, name and category at the top', 'One tap to Google reviews, Instagram, WhatsApp and your site', 'Opens fast on a phone, on a slow connection', 'Every tap counted for you, privately'].map((line) => (
                 <li key={line} className="flex gap-3"><span className="mt-2 h-1 w-1 shrink-0 rounded-full bg-champagne" />{line}</li>
@@ -140,13 +140,13 @@ export default function Home() {
 
       <section className="border-y border-hairline bg-white py-20 sm:py-24">
         <div className="container-page">
-          <SectionHeading align="center" eyebrow="Pricing" title="One plan. ₹999 a month." subtitle="Seven days free, then ₹999 per month per business. One standard premium QR card included. No tiers, no add-ons, no catalogue." />
+          <SectionHeading align="center" eyebrow="Pricing" title="One plan. ₹999 a month." subtitle="Seven days free, then ₹999 per month per business. Your QR, your page and your dashboard, with the code ready to print. No tiers, no add-ons, no catalogue." />
           <div className="mx-auto mt-10 max-w-md rounded-3xl border border-hairline bg-cream p-8 text-center shadow-card">
             <p className="eyebrow">TapGrow Standard</p>
             <p className="mt-4 font-display text-6xl leading-none">₹999<span className="text-base font-sans text-muted"> /month</span></p>
             <p className="mt-3 text-sm text-muted">First 7 days free. Per business.</p>
             <ul className="mt-6 space-y-2.5 text-left text-sm text-ink/75">
-              {['One permanent QR code', 'Your own landing page', 'Private dashboard and analytics', 'One premium physical card', 'Google review, Instagram, WhatsApp, website and menu links'].map((i) => (
+              {['One permanent QR code', 'Your own landing page', 'Private dashboard and analytics', 'Your QR as a PNG, an SVG and a print-ready PDF', 'Google review, Instagram, WhatsApp, website and menu links'].map((i) => (
                 <li key={i} className="flex gap-2.5"><span className="text-champagne">✓</span>{i}</li>
               ))}
             </ul>

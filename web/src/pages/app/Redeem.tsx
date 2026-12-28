@@ -110,7 +110,7 @@ export default function RedeemPage() {
     <div className="mx-auto w-full max-w-xl space-y-5 px-4 py-6 sm:px-6">
       <header className="space-y-1">
         <h1 className="text-2xl font-semibold text-ink">Redeem a code</h1>
-        <p className="text-sm text-muted">Scan the customer&rsquo;s ticket, or type the six characters.</p>
+        <p className="text-sm text-muted">Type the six characters printed on the customer&rsquo;s ticket.</p>
       </header>
 
       <form

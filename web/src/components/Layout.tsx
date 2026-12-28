@@ -88,7 +88,7 @@ export function PublicLayout() {
           <div>
             <Brand tone="light" />
             <p className="mt-5 max-w-xs text-sm leading-relaxed text-cream/60">
-              One smart QR card for your business. Reviews, social media, website and contact details in one premium digital page.
+              One QR code for your business. Reviews, social media, website and contact details in one page you can print and put on the counter.
             </p>
           </div>
           <div>
@@ -111,7 +111,7 @@ export function PublicLayout() {
           </div>
           <div>
             <p className="eyebrow text-champagne/70">Get started</p>
-            <p className="mt-4 text-sm text-cream/60">Seven days free, then ₹999 per month per business. One card included.</p>
+            <p className="mt-4 text-sm text-cream/60">Seven days free, then ₹999 per month per business. Your QR, ready to print.</p>
             <Link to="/register" className="mt-4 inline-block"><Button variant="gold" size="sm">Start 7-Day Free Trial</Button></Link>
           </div>
         </div>
@@ -172,6 +172,7 @@ const ICONS: Record<string, React.ReactNode> = {
   help: <><circle cx="12" cy="12" r="9" /><path d="M9.6 9.2a2.6 2.6 0 1 1 3.6 2.4c-.8.4-1.2 1-1.2 1.9M12 17.2h.01" /></>,
   users: <><circle cx="9" cy="8" r="3.2" /><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5" /><path d="M16 5.2a3.2 3.2 0 0 1 0 6.1M18 20c0-2.4-.9-4-2.3-5" /></>,
   orders: <><path d="M4 7h16l-1.5 12.5a1.5 1.5 0 0 1-1.5 1.3H7a1.5 1.5 0 0 1-1.5-1.3L4 7z" /><path d="M9 7V5a3 3 0 0 1 6 0v2" /></>,
+  ticket: <><path d="M3 8.5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v1.7a2 2 0 0 0 0 3.6v1.7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-1.7a2 2 0 0 0 0-3.6V8.5z" /><path d="M12 9.5v5" strokeDasharray="2 2" /></>,
   audit: <><path d="M5 3.5h11l3 3V20a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1z" /><path d="M8 9h8M8 13h8M8 17h5" /></>,
 };
 
@@ -211,6 +212,7 @@ export function DashboardLayout() {
 
   const nav = [
     { to: '/app', label: 'Overview', icon: 'overview', end: true },
+    { to: '/app/redeem', label: 'Redeem a ticket', icon: 'ticket' },
     { to: '/app/qr', label: 'My QR', icon: 'qr' },
     { to: '/app/page', label: 'My Digital Page', icon: 'page' },
     { to: '/app/details', label: 'Business Details', icon: 'details' },
@@ -218,7 +220,6 @@ export function DashboardLayout() {
     { to: '/app/customers', label: 'Customers', icon: 'users' },
     { to: '/app/feedback', label: 'Feedback', icon: 'help' },
     { to: '/app/subscription', label: 'Subscription', icon: 'subscription' },
-    { to: '/app/card', label: 'Physical Card', icon: 'card' },
     { to: '/app/settings', label: 'Settings', icon: 'settings' },
     { to: '/app/help', label: 'Help & Support', icon: 'help' },
   ];

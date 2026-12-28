@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BusinessForm, type BusinessFormValues } from '../../components/BusinessForm';
 import { MenuPhotos } from '../../components/MenuPhotos';
 import { OfferSettings } from '../../components/OfferSettings';
 import { Alert, Badge, Button, Card, CardHeader, Skeleton, useToast } from '../../components/ui';
@@ -8,36 +7,26 @@ import { useBusiness } from '../../components/Layout';
 import { useApiData } from '../../lib/auth';
 import { api, ApiError } from '../../lib/api';
 
+/**
+ * The page screen owns what is page-level: whether it is published, its colour, the offer, the menu
+ * photographs, and which destinations show and in what order. The business's own facts — name,
+ * category, description, logo, address, phone, links, cover, hours — live on Business Details only,
+ * because two forms editing one record is how a shopkeeper saves the wrong one.
+ */
 export default function MyPage() {
   const { current, reload } = useBusiness();
   const { data, loading, reload: reloadDetail } = useApiData<any>(current ? `/api/businesses/${current.id}` : null, [current?.id]);
   const [busy, setBusy] = useState(false);
   const [accentBusy, setAccentBusy] = useState(false);
   const [accentDraft, setAccentDraft] = useState('#4a2545');
+  const [destBusy, setDestBusy] = useState<string | null>(null);
   const toast = useToast();
 
   if (!current) return null;
   if (loading || !data) return <Skeleton className="h-80 w-full" />;
 
   const b = data.business;
-  const initial: BusinessFormValues = {
-    name: b.name, category: b.category, description: b.description || '', logoUrl: b.logoUrl || '',
-    address: b.address || '', phone: b.phone || '', websiteUrl: b.websiteUrl || '', instagramUrl: b.instagramUrl || '',
-    facebookUrl: b.facebookUrl || '', youtubeUrl: b.youtubeUrl || '', whatsappNumber: b.whatsappNumber || '',
-    googleReviewUrl: b.googleReviewUrl || '', menuUrl: b.menuUrl || '',
-    coverImageUrl: b.coverImageUrl || '', mapsUrl: b.mapsUrl || '',
-    openingHours: b.openingHours && b.openingHours.length
-      ? b.openingHours
-      : [0, 1, 2, 3, 4, 5, 6].map((day) => ({ day, open: '09:00', close: '21:00', closed: false })),
-  };
-
-  async function save(values: BusinessFormValues) {
-    const payload = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v === '' ? null : v]));
-    await api.patch(`/api/businesses/${current!.id}`, payload);
-    toast.push('Page updated.', 'success');
-    reloadDetail();
-    await reload();
-  }
+  const destinations: any[] = data.destinations || [];
 
   async function togglePublish() {
     setBusy(true);
@@ -50,6 +39,36 @@ export default function MyPage() {
       toast.push(err instanceof ApiError ? err.message : 'Could not change publication.', 'error');
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function patchDestination(id: string, body: Record<string, unknown>, key: string) {
+    setDestBusy(key);
+    try {
+      await api.patch(`/api/businesses/${current!.id}/destinations/${id}`, body);
+      reloadDetail();
+    } catch (err) {
+      toast.push(err instanceof ApiError ? err.message : 'Could not change that link.', 'error');
+    } finally {
+      setDestBusy(null);
+    }
+  }
+
+  /** Positions are rewritten from the two rows being swapped, so a stale pair still lands in order. */
+  async function move(index: number, direction: -1 | 1) {
+    const target = index + direction;
+    if (target < 0 || target >= destinations.length) return;
+    const here = destinations[index];
+    const there = destinations[target];
+    setDestBusy(`move-${here.id}`);
+    try {
+      await api.patch(`/api/businesses/${current!.id}/destinations/${here.id}`, { position: target });
+      await api.patch(`/api/businesses/${current!.id}/destinations/${there.id}`, { position: index });
+      reloadDetail();
+    } catch (err) {
+      toast.push(err instanceof ApiError ? err.message : 'Could not reorder the links.', 'error');
+    } finally {
+      setDestBusy(null);
     }
   }
 
@@ -73,17 +92,15 @@ export default function MyPage() {
         </Alert>
       ) : null}
 
-      <Card className="p-6 sm:p-8">
-        <BusinessForm
-          initial={initial}
-          submitLabel="Save changes"
-          onSubmit={save}
-          onLogoUploaded={async (url) => {
-            await api.patch(`/api/businesses/${current!.id}`, { logoUrl: url });
-            reloadDetail();
-            await reload();
-          }}
-        />
+      <Card className="flex flex-wrap items-center justify-between gap-3 p-5 sm:p-6">
+        <div className="min-w-0">
+          <p className="font-display text-xl leading-tight">Name, logo, address and links</p>
+          <p className="mt-1 text-sm text-muted">
+            Your name, category, description, logo, address, phone, links, cover image and opening hours are edited in
+            Business Details, so there is one place to change them.
+          </p>
+        </div>
+        <Link to="/app/details"><Button variant="secondary" size="sm">Open Business Details</Button></Link>
       </Card>
 
       <Card>
@@ -157,18 +174,53 @@ export default function MyPage() {
       />
 
       <Card>
-        <CardHeader title="Destinations on your page" subtitle="Generated from the links above, in the order customers see them." />
+        <CardHeader
+          title="Links on your page"
+          subtitle="Built from the links in Business Details. Hide one to take it off the page; the arrows change the order customers see."
+        />
         <div className="divide-y divide-hairline/70">
-          {data.destinations.map((d: any) => (
+          {destinations.map((d: any, index: number) => (
             <div key={d.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-sm sm:px-6">
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <p className="font-medium">{d.label}</p>
                 <p className="truncate text-xs text-muted">{d.url}</p>
               </div>
-              <Badge tone={d.enabled ? 'active' : 'neutral'}>{d.enabled ? 'visible' : 'hidden'}</Badge>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  aria-label={`Move ${d.label} up`}
+                  disabled={index === 0 || destBusy !== null}
+                  onClick={() => void move(index, -1)}
+                  className="rounded-lg border border-hairline px-2 py-1 text-xs text-ink disabled:opacity-40"
+                >
+                  ↑
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Move ${d.label} down`}
+                  disabled={index === destinations.length - 1 || destBusy !== null}
+                  onClick={() => void move(index, 1)}
+                  className="rounded-lg border border-hairline px-2 py-1 text-xs text-ink disabled:opacity-40"
+                >
+                  ↓
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void patchDestination(d.id, { enabled: !d.enabled }, d.id)}
+                  disabled={destBusy !== null}
+                  className="ml-1 rounded-lg border border-hairline px-2.5 py-1 text-xs font-medium text-ink disabled:opacity-40"
+                >
+                  {d.enabled ? 'Hide' : 'Show'}
+                </button>
+                <Badge tone={d.enabled ? 'active' : 'neutral'}>{d.enabled ? 'visible' : 'hidden'}</Badge>
+              </div>
             </div>
           ))}
-          {data.destinations.length === 0 ? <p className="px-5 py-6 text-sm text-muted">No destinations yet. Add a link above.</p> : null}
+          {destinations.length === 0 ? (
+            <p className="px-5 py-6 text-sm text-muted">
+              No links yet. Add them in <Link to="/app/details" className="underline underline-offset-4">Business Details</Link>.
+            </p>
+          ) : null}
         </div>
       </Card>
     </div>

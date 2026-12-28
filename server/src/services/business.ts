@@ -59,7 +59,9 @@ export function syncDestinations(db: Db, businessId: string) {
     }
     const url = transform ? transform(raw) : raw;
     if (existing) {
-      db.run('UPDATE destinations SET url = ?, position = ?, updated_at = ? WHERE id = ?', [url, index, now, existing.id]);
+      // The URL follows the field, but the position belongs to the owner: the arrows on My Page
+      // are what set the order, and a save on Business Details must not put them back.
+      db.run('UPDATE destinations SET url = ?, updated_at = ? WHERE id = ?', [url, now, existing.id]);
     } else {
       db.run(
         `INSERT INTO destinations (id, business_id, kind, label, url, position, enabled, created_at, updated_at)

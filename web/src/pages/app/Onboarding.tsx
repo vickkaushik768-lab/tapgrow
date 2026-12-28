@@ -84,7 +84,7 @@ export default function Onboarding() {
             <img src={`/api/businesses/${created.business.id}/qr.png`} alt="Your QR code" className="mx-auto mt-6 h-56 w-56 rounded-xl border border-hairline bg-white p-2" />
             <p className="mt-4 break-all font-mono text-xs text-muted">{created.qr.url}</p>
             <p className="mx-auto mt-4 max-w-md text-sm text-muted">
-              This code is permanent. If you change your Instagram or website later, the card keeps working.
+              This code is permanent. If you change your Instagram or website later, the code you printed keeps working.
             </p>
             <div className="mt-7 flex flex-wrap justify-center gap-3">
               <a href={`/api/businesses/${created.business.id}/qr.png`} download><Button variant="secondary">Download PNG</Button></a>
@@ -102,7 +102,7 @@ export default function Onboarding() {
               Every feature unlocks for seven days. No card details, no payment now. Each business gets its own trial.
             </p>
             <ul className="mx-auto mt-6 max-w-sm space-y-2 text-left text-sm text-ink/75">
-              {['Dashboard and analytics', 'Edit your page any time', 'Download and print your QR', 'Order the physical card'].map((i) => (
+              {['Dashboard and analytics', 'Edit your page any time', 'Download your QR as PNG, SVG or PDF', 'Print it wherever customers look'].map((i) => (
                 <li key={i} className="flex gap-2"><span className="text-champagne">✓</span>{i}</li>
               ))}
             </ul>

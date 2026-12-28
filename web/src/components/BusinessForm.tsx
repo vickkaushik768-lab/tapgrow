@@ -48,6 +48,7 @@ export function BusinessForm({
   onSubmit,
   onCancel,
   onLogoUploaded,
+  stickySave,
 }: {
   initial: BusinessFormValues;
   submitLabel: string;
@@ -55,6 +56,8 @@ export function BusinessForm({
   onCancel?: () => void;
   /** Called as soon as a logo upload succeeds (or is removed), so the dashboard can persist it. */
   onLogoUploaded?: (url: string | null) => void | Promise<void>;
+  /** Keep the save button on screen while the form is long, so it never sits 2,700px below the field. */
+  stickySave?: boolean;
 }) {
   const [values, setValues] = useState<BusinessFormValues>(initial);
   const [error, setError] = useState<string | null>(null);
@@ -353,7 +356,13 @@ export function BusinessForm({
         </div>
       </div>
 
-      <div className="flex flex-wrap justify-end gap-3 pt-2">
+      <div
+        className={
+          stickySave
+            ? 'sticky bottom-0 z-10 -mx-6 flex flex-wrap justify-end gap-3 border-t border-hairline bg-white/95 px-6 py-3 backdrop-blur sm:-mx-8 sm:px-8'
+            : 'flex flex-wrap justify-end gap-3 pt-2'
+        }
+      >
         {onCancel ? <Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button> : null}
         <Button type="submit" loading={busy}>{submitLabel}</Button>
       </div>

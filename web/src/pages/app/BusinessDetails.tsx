@@ -45,6 +45,7 @@ export default function BusinessDetails() {
           initial={initial}
           submitLabel="Save details"
           onSubmit={save}
+          stickySave
           onLogoUploaded={async (url) => {
             await api.patch(`/api/businesses/${current!.id}`, { logoUrl: url });
             reloadDetail();

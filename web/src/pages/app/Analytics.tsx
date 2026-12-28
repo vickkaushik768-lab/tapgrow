@@ -110,7 +110,7 @@ export default function AnalyticsPage() {
           </Card>
 
           {data.totals.scans === 0 ? (
-            <EmptyState title="No scans in this period" description="Put the card where customers already stop: the counter, the till, the door. Scans appear here within seconds." />
+            <EmptyState title="No scans in this period" description="Put your QR where customers already stop: the counter, the till, the door. Scans appear here within seconds." />
           ) : null}
         </>
       )}

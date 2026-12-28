@@ -14,12 +14,12 @@ export function HowItWorks() {
     { title: 'Add the destinations that matter', body: 'Google review link, Instagram, WhatsApp number, website, Facebook, YouTube and a menu or catalogue link. Every link is validated before it can go live.' },
     { title: 'Generate one permanent QR', body: 'The system creates a random, unguessable identifier and a page of your own. Download the QR as PNG, SVG or a print-ready PDF.' },
     { title: 'Start the 7-day trial', body: 'Every feature unlocks for seven days. Each business gets its own trial, and its own subscription after that.' },
-    { title: 'Order the physical card', body: 'One standard premium card is included. Enter the shipping address, and follow the order from pending through to delivered in your dashboard.' },
+    { title: 'Print your QR', body: 'Download the code as a PNG, an SVG or a print-ready PDF and put it where customers already look. Nothing is shipped, so there is nothing to wait for.' },
     { title: 'Renew by UPI each month', body: '₹999 per business per month. Pay to the UPI ID shown in your dashboard, submit the reference, and your receipt appears once it is verified.' },
   ];
   return (
     <PageShell>
-      <SectionHeading eyebrow="How it works" title="From a blank profile to a card on your counter." subtitle="TapGrow is one product with one price. Here is the whole path, with nothing hidden between the steps." />
+      <SectionHeading eyebrow="How it works" title="From a blank profile to a code on your counter." subtitle="TapGrow is one product with one price. Here is the whole path, with nothing hidden between the steps." />
       <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
         {steps.map((s, i) => (
           <Card key={s.title} className="p-6">
@@ -32,7 +32,7 @@ export function HowItWorks() {
       <div className="mt-14 rounded-2xl border border-hairline bg-white p-6 sm:p-8">
         <h3 className="font-display text-2xl">What the QR actually contains</h3>
         <p className="mt-3 max-w-3xl text-sm leading-relaxed text-muted">
-          The QR encodes one short TapGrow address such as <span className="font-mono text-ink">tapgrow.in/q/TG8XK29P</span>. It never contains your database id, your phone number or a link straight to Instagram. When somebody scans it, TapGrow records a scan, finds your business, and opens your page. That is why you never reprint a card when a link changes.
+          The QR encodes one short TapGrow address such as <span className="font-mono text-ink">tapgrow.in/q/TG8XK29P</span>. It never contains your database id, your phone number or a link straight to Instagram. When somebody scans it, TapGrow records a scan, finds your business, and opens your page. That is why a printed code never has to be replaced when a link changes.
         </p>
       </div>
       <div className="mt-10 flex flex-wrap gap-3">
@@ -72,13 +72,13 @@ export function Pricing() {
   const price = data ? formatPaise(data.plan.amountPaise) : '₹999';
   return (
     <PageShell>
-      <SectionHeading eyebrow="Pricing" title="One plan. One price. One card." subtitle="No Basic, Premium or Pro. No product catalogue. Every business pays the same monthly amount and gets the same thing." />
+      <SectionHeading eyebrow="Pricing" title="One plan. One price." subtitle="No Basic, Premium or Pro. No product catalogue. Every business pays the same monthly amount and gets the same thing." />
       <div className="mx-auto mt-12 max-w-lg rounded-3xl border border-hairline bg-white p-8 shadow-card">
         <p className="eyebrow">TapGrow Standard</p>
         <p className="mt-4 font-display text-6xl leading-none">{price}<span className="font-sans text-base text-muted"> /month</span></p>
         <p className="mt-3 text-sm text-muted">Per business. First 7 days free.</p>
         <ul className="mt-6 space-y-2.5 text-sm text-ink/75">
-          {['One permanent QR code per business', 'Your own landing page', 'Private dashboard and real analytics', 'One standard premium physical QR card', 'Google review, Instagram, WhatsApp, website, menu links', 'Receipt for every verified payment'].map((i) => (
+          {['One permanent QR code per business', 'Your own landing page', 'Private dashboard and real analytics', 'Your QR as a PNG, SVG and print-ready PDF', 'Google review, Instagram, WhatsApp, website, menu links', 'Receipt for every verified payment'].map((i) => (
             <li key={i} className="flex gap-2.5"><span className="text-champagne">✓</span>{i}</li>
           ))}
         </ul>
@@ -90,7 +90,7 @@ export function Pricing() {
       <div className="mx-auto mt-10 max-w-2xl space-y-3 text-sm text-muted">
         {[
           ['Can I cancel?', 'Yes. Cancel from the Subscription page. Your data and public page stay; the dashboard locks when the paid period ends.'],
-          ['Do I need a card for the trial?', 'No. The trial starts from the dashboard with no payment details.'],
+          ['Do I need to print anything for the trial?', 'No. The trial starts from the dashboard with no payment details, and the code is ready to print whenever you want it.'],
           ['What happens after seven days?', 'Premium dashboard features lock until a payment is verified. Your public page and QR keep working wherever possible, and nothing is deleted.'],
         ].map(([q, a]) => (
           <div key={q} className="rounded-xl border border-hairline bg-white p-5">
@@ -111,7 +111,7 @@ export function Contact() {
     <PageShell>
       <div className="grid gap-10 lg:grid-cols-2">
         <div>
-          <SectionHeading eyebrow="Contact" title="Talk to a person." subtitle="Questions about the card, a payment, or whether TapGrow suits your business. We answer in English and Hindi." />
+          <SectionHeading eyebrow="Contact" title="Talk to a person." subtitle="Questions about your page, a payment, or whether TapGrow suits your business. We answer in English and Hindi." />
           <div className="mt-8 space-y-4 text-sm">
             <p className="text-ink/70">Email: <a className="link-quiet" href={`mailto:${data?.supportEmail || 'support@tapgrow.in'}`}>{data?.supportEmail || 'support@tapgrow.in'}</a></p>
             <p className="text-ink/70">Already a customer? Raise a ticket from <Link to="/app/help" className="link-quiet">Help &amp; Support</Link> so it stays attached to your business.</p>

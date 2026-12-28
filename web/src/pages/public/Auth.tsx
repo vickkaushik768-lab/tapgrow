@@ -11,8 +11,8 @@ function AuthShell({ title, subtitle, children, footer }: { title: string; subti
         <Link to="/" className="font-display text-2xl tracking-[0.1em] text-cream">TAPGROW</Link>
         <div>
           <p className="eyebrow text-champagne/70">Scan. Connect. Grow.</p>
-          <p className="mt-5 max-w-sm font-display text-4xl leading-tight text-cream">One card. One page. Every way your customers reach you.</p>
-          <p className="mt-5 max-w-sm text-sm leading-relaxed text-cream/50">₹999 a month per business after a seven-day trial. One standard premium card included.</p>
+          <p className="mt-5 max-w-sm font-display text-4xl leading-tight text-cream">One code. One page. Every way your customers reach you.</p>
+          <p className="mt-5 max-w-sm text-sm leading-relaxed text-cream/50">₹999 a month per business after a seven-day trial. Your QR code and your page, ready to print yourself.</p>
         </div>
         <p className="text-xs text-cream/30">© {new Date().getFullYear()} TapGrow</p>
       </div>

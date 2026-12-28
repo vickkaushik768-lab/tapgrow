@@ -35,13 +35,13 @@ export function Privacy() {
         <p>Payments: the UPI reference you submit, the amount, the billing period, and the UPI ID the money was paid to. We do not receive or store your bank credentials, card numbers or UPI PIN.</p>
       </Section>
       <Section title="Why we collect it">
-        <p>To run your account, publish your page, show you your own scan and click counts, record and verify subscription payments, deliver your physical card, and answer support requests.</p>
+        <p>To run your account, publish your page, show you your own scan and click counts, record and verify subscription payments, and answer support requests.</p>
       </Section>
       <Section title="What we do not do">
         <p>We do not sell personal data. We do not show one business another business's data. We do not use scanning visitors for advertising, and we do not try to identify individual customers who scan a code.</p>
       </Section>
       <Section title="Who can see your data">
-        <p>You and the people you add to your business. TapGrow administrators can see business, subscription and card-order records to run the service and verify payments, and their actions are written to an audit log.</p>
+        <p>You and the people you add to your business. TapGrow administrators can see business and subscription records to run the service and verify payments, and their actions are written to an audit log.</p>
       </Section>
       <Section title="Retention and deletion">
         <p>Business data is kept while the account is active. You can ask for your data to be exported or deleted by contacting support; financial records are kept for the period Indian tax law requires.</p>
@@ -57,7 +57,7 @@ export function Terms() {
   return (
     <LegalPage title="Terms and Conditions" updated="27 December 2026">
       <Section title="The service">
-        <p>TapGrow provides one QR code, one public landing page, one private dashboard and one standard physical QR card per business, for ₹999 per month per business after a seven-day free trial.</p>
+        <p>TapGrow provides one QR code, one public landing page and one private dashboard per business, for ₹999 per month per business after a seven-day free trial. The QR code is yours to print: a PNG, an SVG and a print-ready PDF are in your dashboard.</p>
       </Section>
       <Section title="One subscription per business">
         <p>Each business needs its own subscription. A subscription for one business does not unlock another, even when the same person manages both.</p>
@@ -93,8 +93,8 @@ export function Refund() {
       <Section title="Refunds">
         <p>Monthly subscription payments are not refunded for a period already started. If a payment was made twice for the same month, or sent to a UPI ID that is not TapGrow's, contact support with the reference and we will correct or refund it.</p>
       </Section>
-      <Section title="Physical card">
-        <p>One standard card is included with an active subscription. If a card arrives damaged or is lost in transit, we will replace it once at no charge.</p>
+      <Section title="Nothing is posted to you">
+        <p>TapGrow does not print or ship anything. Your QR code is in your dashboard as a PNG, an SVG and a print-ready PDF, and you print it yourself wherever you want it: the counter, the till, the door or the menu. There is no card to order, deliver, replace or lose in transit.</p>
       </Section>
       <Section title="How to ask">
         <p>Raise a ticket from Help &amp; Support in your dashboard, or email support@tapgrow.in with your business name and payment reference.</p>

@@ -39,7 +39,6 @@ const MyPage = lazy(() => import('./pages/app/MyPage'));
 const BusinessDetails = lazy(() => import('./pages/app/BusinessDetails'));
 const AnalyticsPage = lazy(() => import('./pages/app/Analytics'));
 const SubscriptionPage = lazy(() => import('./pages/app/Subscription'));
-const PhysicalCard = lazy(() => import('./pages/app/PhysicalCard'));
 const SettingsPage = lazy(() => import('./pages/app/Settings'));
 const HelpPage = lazy(() => import('./pages/app/Help'));
 const FeedbackPage = lazy(() => import('./pages/app/Feedback'));
@@ -115,7 +114,6 @@ export default function App() {
             <Route path="details" element={<BusinessDetails />} />
             <Route path="analytics" element={<AnalyticsPage />} />
             <Route path="subscription" element={<SubscriptionPage />} />
-            <Route path="card" element={<PhysicalCard />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="help" element={<HelpPage />} />
             <Route path="feedback" element={<FeedbackPage />} />
