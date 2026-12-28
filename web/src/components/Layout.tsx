@@ -156,8 +156,51 @@ export function RequireAuth({ admin = false }: { admin?: boolean }) {
   const location = useLocation();
   if (loading) return <div className="flex min-h-screen items-center justify-center"><Spinner className="h-6 w-6 text-champagne" /></div>;
   if (!user) return <Navigate to={`/login?next=${encodeURIComponent(location.pathname)}`} replace />;
-  if (admin && user.role !== 'admin') return <Navigate to="/app" replace />;
+  // A signed-in account without the admin role is told the truth here, on the route, rather than
+  // being redirected to /app. The admin app opens /admin, so sending a business owner to their own
+  // dashboard is what made the operator's app look like the cafe app.
+  if (admin && user.role !== 'admin') return <NotAnAdministrator email={user.email} />;
   return <Outlet />;
+}
+
+/**
+ * What a non-admin account sees on an admin route.
+ *
+ * The admin app opens /admin, so a business owner who signs in there lands here: one honest line
+ * about the account, and a way to sign in as the operator instead. Nothing on this screen changes
+ * the account or its business.
+ */
+function NotAnAdministrator({ email }: { email: string }) {
+  const { logout } = useAuth();
+  const [busy, setBusy] = useState(false);
+
+  async function switchAccount() {
+    setBusy(true);
+    try {
+      await logout();
+    } finally {
+      window.location.replace('/login?next=%2Fadmin');
+    }
+  }
+
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-cream px-5 py-14">
+      <div className="w-full max-w-md text-center">
+        <p className="eyebrow text-muted">TapGrow administration</p>
+        <h1 className="display-2 mt-3 text-[1.9rem]">This account is not an administrator.</h1>
+        <p className="mt-3 text-sm text-muted">
+          You are signed in as <span className="text-ink">{email}</span>. That is a business account, so the
+          administration console is not available to it.
+        </p>
+        <Button type="button" className="mt-6 w-full" size="lg" loading={busy} onClick={switchAccount}>
+          Sign in as the operator
+        </Button>
+        <p className="mt-4 text-xs text-muted">
+          Signing out here ends this session on this device only. Your business account and its data are untouched.
+        </p>
+      </div>
+    </div>
+  );
 }
 
 const ICONS: Record<string, React.ReactNode> = {
